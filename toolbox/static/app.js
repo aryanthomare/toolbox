@@ -16,6 +16,7 @@ const SOURCES = {
 const KINDS = { mounting_hole: "Mounting hole", connector: "Connector", tall_component: "Tall component", other: "Other" };
 
 let filters = { text: "", category: "", location: "", in_stock: false, unidentified: false };
+let shown = -1;
 let visit = 0; // goes up on every page change, so a slow reply can't draw over a newer page
 
 /** Build an element. Text is always added as text, never as HTML. */
@@ -75,8 +76,12 @@ async function act(button, action) {
 
 function show(title, ...content) {
   document.title = title === "Toolbox" ? title : `${title} – Toolbox`;
+  // Redrawing the same page after an action keeps the scroll position; a new page starts at the top.
+  const top = shown === visit ? window.scrollY : 0;
+  shown = visit;
   view.replaceChildren(...content.flat().filter(Boolean));
-  view.querySelector("h1")?.focus();
+  view.querySelector("h1")?.focus({ preventScroll: true });
+  window.scrollTo(0, top);
 }
 
 const heading = (text) => h("h1", { tabIndex: -1 }, text);
@@ -379,7 +384,7 @@ function cadPanel(part, status) {
   const viewer = h("model-viewer", {
     src: `/api/parts/${part.id}/model.glb`, alt: `3D model of ${part.name}`,
     "camera-controls": true, "touch-action": "pan-y", "shadow-intensity": "1",
-    "camera-orbit": "30deg 50deg auto", exposure: "0.7",
+    "camera-orbit": "30deg 50deg auto", exposure: "1.1",
   });
   const verified = cad.accuracy === "verified";
   const rows = [

@@ -48,12 +48,14 @@ def show(size: Size) -> str:
 
 
 def main(step: str, glb_out: str) -> None:
-    from build123d import export_gltf, import_step
+    from build123d import Color, export_gltf, import_step
 
     shape = import_step(step)
     if not shape.solids():
         sys.exit("no solid")
     size = shape.bounding_box().size
+    if not any(node.color for node in (shape, *shape.descendants)):
+        shape.color = Color(0.3, 0.36, 0.4)  # plain white hides every feature
     if not export_gltf(shape, glb_out, binary=True):
         sys.exit("no preview")
     print(json.dumps([size.X, size.Y, size.Z]))

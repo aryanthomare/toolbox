@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from build123d import Box, export_step
+from build123d import Box, Color, export_step
 from fastapi.testclient import TestClient
 
 from toolbox.app import Settings, create_app
@@ -39,6 +39,23 @@ def test_model_round_trip(library, part, plate):
     assert files(library)["model.step"] == plate
     assert files(library)["model.glb"].startswith(b"glTF")
     assert files(library)["model.py"] == b"print('hi')"
+
+
+def preview_colors(glb):
+    header = json.loads(glb[20 : 20 + int.from_bytes(glb[12:16], "little")])
+    return [m["pbrMetallicRoughness"]["baseColorFactor"][:3] for m in header.get("materials", [])]
+
+
+def test_preview_has_a_visible_color(library, part, plate, tmp_path):
+    library.set_model("esp32", plate, details(), None)
+    (grey,) = preview_colors(files(library)["model.glb"])
+    assert max(grey) < 0.6  # white hides every feature of the part
+
+    red = Box(51, 28, 1.6)
+    red.color = Color(1, 0, 0)
+    export_step(red, tmp_path / "red.step")
+    library.set_model("esp32", (tmp_path / "red.step").read_bytes(), details(), None)
+    assert preview_colors(files(library)["model.glb"])[0] == pytest.approx([1, 0, 0], abs=0.01)
 
 
 def test_size_tolerance(library, part, plate):

@@ -34,8 +34,8 @@
   // Searches go to this service. Without a choice here, OpenCode waits for an answer the web page can't give.
   "websearch": { "provider": "exa" },
 
-  // Shorten a chat only when this many tokens are left, besides the room for a reply.
-  "compaction": { "buffer": 2000 },
+  // Tokens to keep free besides the room for a reply. With 2000, shortening began too late to fit the summary.
+  "compaction": { "buffer": 6000 },
 
   // Long web pages would fill the memory. The research guide is about 9,000 bytes and must fit.
   "tool_output": { "max_bytes": 10000 },

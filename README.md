@@ -20,11 +20,12 @@ Fill in `.env` before the last step:
 | Setting | Value |
 |---|---|
 | `TOOLBOX_DATA` | Folder for the library. Keep it outside this repo and outside OneDrive or iCloud |
-| `TOOLBOX_PASSWORD` | Password for the web page |
 | `TOOLBOX_TOKEN` | Token for agents. Make one with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
-| `TOOLBOX_URL` | The address agents use, such as `https://mac-name.tailnet-name.ts.net` |
+| `TOOLBOX_URL` | The address agents use, such as `https://toolbox.example.com`. Leave blank to use it on this computer only |
 
-Open http://localhost:8765 in Chrome or Firefox. Safari, and any other computer or phone, needs the `https://` address set up below, because the login is only kept over a secure connection. Changing the password or token logs everyone out.
+Open http://localhost:8765. There is no login on the computer that runs Toolbox. Any other computer or phone needs the Cloudflare setup below, or the Wi-Fi setting.
+
+To use a phone at home without Cloudflare, set `TOOLBOX_WIFI=1`, restart, and open `http://<this computer's Wi-Fi address>:8765`. Anyone on the network can then see, add and change parts, but not delete them or use the agent.
 
 If this repo is inside OneDrive, set `UV_PROJECT_ENVIRONMENT` to a folder outside it, so OneDrive doesn't sync the installed packages.
 
@@ -33,8 +34,11 @@ If this repo is inside OneDrive, set `UV_PROJECT_ENVIRONMENT` to a folder outsid
 1. Clone this repo, then follow "Run it" above.
 2. Copy `deploy/com.toolbox.server.plist.example` to `~/Library/LaunchAgents/com.toolbox.server.plist` and replace the paths marked `CHANGE`.
 3. Start it, now and at every login: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.toolbox.server.plist`. The Mac must log in by itself after a restart (System Settings > Users & Groups).
-4. Install Tailscale on the Mac, PC and phone, then run `tailscale serve --bg 8765` on the Mac. It prints the `https://` address. Don't use `tailscale funnel`, which opens it to the internet.
-5. Put that address in `TOOLBOX_URL` and restart: `launchctl kickstart -k gui/$(id -u)/com.toolbox.server`
+4. In Cloudflare One, add Google as a login method. Then create a self-hosted Access application for the whole address, such as `toolbox.example.com`, with a policy that allows **only your email address**. Do this before the next step, so the address is never open.
+5. Create a Cloudflare tunnel, install `cloudflared` on the Mac with the command it shows, and point `toolbox.example.com` at `http://localhost:8765`.
+6. Fill in `TOOLBOX_ACCESS_TEAM`, `TOOLBOX_ACCESS_AUD` and `TOOLBOX_URL`, then restart: `launchctl kickstart -k gui/$(id -u)/com.toolbox.server`
+
+Toolbox checks Cloudflare's signature itself, so it refuses the address until step 6 is done. Cloudflare limits the size of an upload (100 MB on the Free plan).
 
 ## Back up the library
 
@@ -57,15 +61,36 @@ It appears in Toolbox straight away. The next change commits it.
 
 ## Connect Claude Code
 
-Set `TOOLBOX_TOKEN` as an environment variable on each computer, because the upload commands use it. Then:
+Agents can't log in with Google. In Cloudflare One, create a service token and add a second policy to the Access application with the action **Service Auth** that includes it.
+
+On each computer, set `TOOLBOX_TOKEN`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` as environment variables, because the upload commands use them. Then:
 
 ```
-claude mcp add --scope user --transport http toolbox https://<mac address>/mcp/ --header "Authorization: Bearer <token>"
+claude mcp add --scope user --transport http toolbox https://toolbox.example.com/mcp/ --header "Authorization: Bearer <token>" --header "CF-Access-Client-Id: <id>" --header "CF-Access-Client-Secret: <secret>"
 ```
 
-Keep the final slash. Connectors in the Claude apps can't reach a private network, so use the web page on a phone.
+On the computer that runs Toolbox, use `http://localhost:8765/mcp/` with only the first header.
+
+Keep the final slash. Connectors in the Claude apps can't send these headers, so use the web page on a phone.
 
 Try: "Add this to Toolbox: three of these, drawer B2" with a photo, "Identify the unidentified parts in Toolbox", or "What could I build with what I have?"
+
+## Research a part
+
+Ask a connected agent "Research the Arduino Uno in Toolbox" or "Research everything without a CAD model". It identifies the part, finds the maker's drawings, builds a CAD model, and gives you a short list of sizes to check with calipers.
+
+The instructions are in [.claude/skills/research-part/SKILL.md](.claude/skills/research-part/SKILL.md). Claude Code loads them as a skill in this repo, and any agent connected to Toolbox gets the same text from the `research_guide` tool. The agent needs web access and [uv](https://docs.astral.sh/uv/).
+
+## Ask the agent from the web page
+
+**Ask agent** on the library page and **Research** on a part's page use [OpenCode](https://opencode.ai) and a model you host. Without this setup the buttons are hidden.
+
+1. Install OpenCode on the computer that runs Toolbox: `npm install -g @opencode/cli@2.6.7`. Other versions may not work with Toolbox.
+2. Make a folder outside this repo. Copy `deploy/opencode.jsonc.example` into it as `opencode.jsonc` and `deploy/AGENTS.md.example` as `AGENTS.md`.
+3. In `opencode.jsonc`, set the address and name of your model. If Toolbox doesn't use port 8765, change the `toolbox` address too.
+4. Set `TOOLBOX_AGENT_DIR` to the folder and `LLM_API_KEY` to the model server's key, then restart. If the buttons don't appear, Toolbox's log says why. On the Mac, the plist's `PATH` must include the folder that holds `opencode`.
+
+The agent shows you a card before it adds or changes a part, runs a command, or uploads to Onshape. Commands run with your own access to that computer, so read the command and script before you press **Allow**. It works on one chat at a time and can't see photos.
 
 ## Onshape
 

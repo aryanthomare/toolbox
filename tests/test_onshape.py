@@ -179,7 +179,7 @@ def test_not_configured_and_no_model(library, client, tmp_path):
     plain = library.add(PartFields(name="LED"))
     with pytest.raises(ValueError, match="no CAD model"):
         upload_part(library, client, plain.id)
-    app = create_app(Settings(data=tmp_path / "other", password="pw", token="t"))
+    app = create_app(Settings(data=tmp_path / "other", token="t"))
     with TestClient(app, base_url="https://testserver", headers={"Authorization": "Bearer t"}) as http:
         http.post("/api/parts", json={"name": "LED"})
         response = http.post("/api/parts/led/onshape")

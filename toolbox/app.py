@@ -1,20 +1,25 @@
 import asyncio
 import contextlib
-import hashlib
 import hmac
+import ipaddress
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlsplit
 
 import httpx
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from jwt import PyJWKClientConnectionError
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, ValidationError
-from starlette.middleware.sessions import SessionMiddleware
+from pydantic import BaseModel, StringConstraints, ValidationError
 from starlette.staticfiles import StaticFiles
 
+from .access import CloudflareAccess
+from .agent import Agent, AgentError, open_agent
 from .backup import Backup
 from .library import DamagedPart, Library, ModelChanged, PartNotFound
 from .mcp_tools import build_mcp
@@ -36,30 +41,43 @@ FORM_OVERHEAD = 2 * MB  # the other form fields sent with a file
 @dataclass
 class Settings:
     data: Path
-    password: str
     token: str
     host: str = "127.0.0.1"
     port: int = 8765
     url: str = "http://127.0.0.1:8765"
+    wifi: bool = False  # lets devices on the same private network use the library without a login
+    access_team: str = ""  # Cloudflare Access; without it only this computer can open the web page
+    access_aud: str = ""
     onshape: tuple[str, str, str, str] | None = None  # access key, secret key, document id, workspace id
+    agent_dir: Path | None = None  # the folder with OpenCode's settings; without it the web page has no agent
 
     @classmethod
     def from_env(cls) -> "Settings":
         def required(name: str) -> str:
             return os.environ.get(name) or exit_with(f"Set {name} before starting Toolbox (see .env.example)")
 
-        host = os.environ.get("TOOLBOX_HOST") or cls.host
+        wifi = os.environ.get("TOOLBOX_WIFI") == "1"
+        host = os.environ.get("TOOLBOX_HOST") or ("0.0.0.0" if wifi else cls.host)
         port = int(os.environ.get("TOOLBOX_PORT") or cls.port)
         names = ("ACCESS_KEY", "SECRET_KEY", "DOCUMENT_ID", "WORKSPACE_ID")
         onshape = tuple(os.environ.get(f"ONSHAPE_{name}", "") for name in names)
+        team = os.environ.get("TOOLBOX_ACCESS_TEAM", "").removeprefix("https://").rstrip("/")
+        team = team.removesuffix(".cloudflareaccess.com")
+        aud = os.environ.get("TOOLBOX_ACCESS_AUD", "")
+        if bool(team) != bool(aud):
+            exit_with("Set both TOOLBOX_ACCESS_TEAM and TOOLBOX_ACCESS_AUD, or neither (see .env.example)")
+        agent_dir = os.environ.get("TOOLBOX_AGENT_DIR")
         return cls(
             data=Path(required("TOOLBOX_DATA")).expanduser(),
-            password=required("TOOLBOX_PASSWORD"),
             token=required("TOOLBOX_TOKEN"),
             host=host,
             port=port,
-            url=(os.environ.get("TOOLBOX_URL") or f"http://{host}:{port}").rstrip("/"),
+            url=(os.environ.get("TOOLBOX_URL") or f"http://{cls.host if host == '0.0.0.0' else host}:{port}").rstrip("/"),
+            wifi=wifi,
+            access_team=team,
+            access_aud=aud,
             onshape=onshape if all(onshape) else None,
+            agent_dir=Path(agent_dir).expanduser() if agent_dir else None,
         )
 
 
@@ -69,6 +87,25 @@ def exit_with(message: str):
 
 def same(given: str, expected: str) -> bool:
     return hmac.compare_digest(given.encode(), expected.encode())
+
+
+def from_this_computer(request: Request) -> bool:
+    """Checks the name too, so a tunnel or a website pointing its own name here is not treated as local."""
+    return (
+        request.client is not None
+        and request.client.host in ("127.0.0.1", "::1")
+        and request.url.hostname in ("localhost", "127.0.0.1", "::1")
+        and "cf-connecting-ip" not in request.headers
+    )
+
+
+def from_private_network(request: Request) -> bool:
+    """Only for an address made of numbers, so a website pointing its own name here gets nothing."""
+    try:
+        addresses = [ipaddress.ip_address(name or "") for name in (request.client and request.client.host, request.url.hostname)]
+    except ValueError:
+        return False
+    return all(a.is_private and not a.is_loopback for a in addresses) and "cf-connecting-ip" not in request.headers
 
 
 def problem(status: int, message: str) -> JSONResponse:
@@ -96,15 +133,19 @@ def read_upload(file: UploadFile, limit: int) -> bytes:
 
 def web_only(request: Request) -> None:
     if request.state.who != "web":
-        raise HTTPException(403, "Only the web page can do this")
-
-
-class Login(BaseModel):
-    password: str
+        raise HTTPException(403, "Do this on the computer that runs Toolbox, or after logging in with Google")
 
 
 class Change(BaseModel):
     delta: int
+
+
+class Message(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)]
+
+
+class Answer(BaseModel):
+    allow: bool
 
 
 class Verified(BaseModel):
@@ -116,6 +157,8 @@ class Verified(BaseModel):
 def create_app(settings: Settings) -> FastAPI:
     library = Library(settings.data, Backup(settings.data))
     onshape = Onshape(*settings.onshape, httpx.Client()) if settings.onshape else None
+    access = CloudflareAccess(settings.access_team, settings.access_aud) if settings.access_team else None
+    agent = open_agent(settings.agent_dir, settings.token)
     mcp = build_mcp(library, settings.url, onshape)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/",
@@ -129,24 +172,42 @@ def create_app(settings: Settings) -> FastAPI:
     async def lifespan(app: FastAPI):
         async with mcp.session_manager.run():
             yield
+        if agent:
+            await asyncio.to_thread(agent.close)
         await asyncio.to_thread(library.backup.wait)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.library = library
+    app.state.agent = agent
+
+    async def logged_in(request: Request) -> bool:
+        token = request.headers.get("cf-access-jwt-assertion")
+        return bool(access and token) and await asyncio.to_thread(access.is_person, token)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        """Everything needs a login unless it is listed here, and it is checked before the body is read."""
+        """Every address needs the agent token or a person, and it is checked before the body is read."""
         path = request.url.path
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() == "bearer" and same(token, settings.token):
             request.state.who = "agent"
         elif path == "/mcp" or path.startswith("/mcp/"):
             return problem(401, "MCP needs the agent token")
-        elif request.session.get("web"):
-            request.state.who = "web"
-        elif path not in ("/", "/api/login") and not path.startswith("/static/"):
-            return problem(401, "Log in first")
+        else:
+            who = "web"
+            try:
+                person = from_this_computer(request) or await logged_in(request)
+            except PyJWKClientConnectionError:
+                return problem(503, "Can't reach Cloudflare to check your login. Try again soon")
+            if not person and settings.wifi and from_private_network(request):
+                person, who = True, "wifi"  # no login, so not the agent, which can run commands here
+            if not person:
+                return problem(401, "Log in through Cloudflare first, or open Toolbox at localhost on its own computer")
+            # Browsers name the site a change comes from, so another website can't use this login.
+            origin = request.headers.get("origin")
+            if origin is not None and urlsplit(origin).netloc != request.headers.get("host"):
+                return problem(403, "Another website tried to use Toolbox")
+            request.state.who = who
         if request.method not in ("GET", "HEAD"):
             length = request.headers.get("content-length")
             if length is None and "transfer-encoding" in request.headers:
@@ -159,20 +220,11 @@ def create_app(settings: Settings) -> FastAPI:
         response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
-    # Added last so it runs first and the guard can read the session.
-    app.add_middleware(
-        SessionMiddleware,
-        secret_key=hashlib.sha256(f"{settings.password}\0{settings.token}".encode()).hexdigest(),
-        session_cookie="toolbox",
-        max_age=30 * 24 * 3600,
-        same_site="lax",
-        https_only=True,
-    )
-
     app.add_exception_handler(PartNotFound, lambda request, error: problem(404, str(error)))
     for kind in (DamagedPart, ModelChanged):
         app.add_exception_handler(kind, lambda request, error: problem(409, str(error)))
     app.add_exception_handler(OnshapeError, lambda request, error: problem(502, str(error)))
+    app.add_exception_handler(AgentError, lambda request, error: problem(error.status, str(error)))
     app.add_exception_handler(ValueError, lambda request, error: problem(422, str(error)))
     for kind in (ValidationError, RequestValidationError):
         app.add_exception_handler(kind, lambda request, error: problem(422, readable(error.errors())))
@@ -183,23 +235,13 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=STATIC))
 
-    @app.post("/api/login", status_code=204)
-    async def login(body: Login, request: Request) -> None:
-        if not same(body.password, settings.password):
-            await asyncio.sleep(1)
-            raise HTTPException(401, "Wrong password")
-        request.session["web"] = True
-
-    @app.post("/api/logout", status_code=204)
-    async def logout(request: Request) -> None:
-        request.session.clear()
-
     @app.get("/api/status")
-    def status() -> dict:
+    def status(request: Request) -> dict:
         return {
             "backup": library.backup.status(),
             "damaged": library.damaged(),
             "onshape": settings.onshape is not None,
+            "agent": agent is not None and request.state.who != "wifi",
         }
 
     @app.get("/api/parts")
@@ -268,6 +310,45 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(409, NOT_CONFIGURED)
         return upload_part(library, onshape, id)
 
+    def need_agent() -> Agent:
+        if agent is None:
+            raise HTTPException(409, "The agent isn't set up. See TOOLBOX_AGENT_DIR in .env.example")
+        return agent
+
+    # Only a person can use these, so the agent can't approve its own requests with its token.
+    chats = APIRouter(prefix="/api/agent/chats", dependencies=[Depends(web_only)])
+    Running = Annotated[Agent, Depends(need_agent)]
+    Id = Annotated[str, PathParam(pattern=r"^\w+$")]
+
+    @chats.get("")
+    def list_chats(agent: Running) -> dict:
+        return agent.chats()
+
+    @chats.post("", status_code=201)
+    def create_chat(agent: Running, message: Message) -> dict:
+        return {"id": agent.create(message.text)}
+
+    @chats.get("/{id}")
+    def read_chat(agent: Running, id: Id) -> dict:
+        return agent.read(id)
+
+    @chats.post("/{id}/messages", status_code=204)
+    def send_message(agent: Running, id: Id, message: Message) -> None:
+        agent.send(id, message.text)
+
+    @chats.post("/{id}/approvals/{approval}", status_code=204)
+    def answer_approval(agent: Running, id: Id, approval: Id, answer: Answer) -> None:
+        agent.answer(id, approval, answer.allow)
+
+    @chats.post("/{id}/stop", status_code=204)
+    def stop_chat(agent: Running, id: Id) -> None:
+        agent.stop(id)
+
+    @chats.delete("/{id}", status_code=204)
+    def delete_chat(agent: Running, id: Id) -> None:
+        agent.delete(id)
+
+    app.include_router(chats)
     app.mount("/mcp", mcp_app)
 
     return app

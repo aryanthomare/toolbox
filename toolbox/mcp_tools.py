@@ -1,4 +1,5 @@
 import functools
+from pathlib import Path
 
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -6,6 +7,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from .library import DamagedPart, Library, PartNotFound
 from .models import CadDetails, Part, PartFields
 from .onshape import NOT_CONFIGURED, Onshape, OnshapeError, upload_part
+
+GUIDE = Path(__file__).parent.parent / ".claude/skills/research-part/SKILL.md"  # Claude Code loads the same file
 
 INSTRUCTIONS = """\
 Toolbox is the owner's library of the electronics and hardware they have: what each part is, how many, \
@@ -18,6 +21,7 @@ Say where each part is kept.
 - When the owner uses or restocks parts, call adjust_quantity.
 
 CAD models:
+- Before researching a part or making its model, call research_guide and follow it.
 - Never take a dimension from a photo. Use, in this order: the manufacturer's STEP model; a build123d script \
 written from datasheet dimensions; measurements the owner gives you.
 - Units are millimetres. The origin is the lower-left corner of the part's footprint seen from above, with \
@@ -50,6 +54,9 @@ def build_mcp(library: Library, base_url: str, onshape: Onshape | None) -> MCPSe
     def describe(part: Part) -> dict:
         url = f"{base_url}/api/parts/{part.id}"
         curl = 'curl --fail-with-body -H "Authorization: Bearer $TOOLBOX_TOKEN"'
+        if base_url.startswith("https://"):  # Cloudflare Access lets agents in with a service token
+            curl += ' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID"'
+            curl += ' -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET"'
         files = {
             "photos": [f"{url}/photos/{name}" for name in part.photos],
             "upload_photo": f"{curl} -F file=@photo.jpg {url}/photos",
@@ -158,5 +165,11 @@ def build_mcp(library: Library, base_url: str, onshape: Onshape | None) -> MCPSe
         if onshape is None:
             raise ToolError(NOT_CONFIGURED)
         return describe(upload_part(library, onshape, id))
+
+    @tool
+    def research_guide() -> str:
+        """How to research a part: identify it, find trustworthy dimensions, build its CAD model and save it.
+        Read this first when the owner asks to research a part or make a CAD model."""
+        return GUIDE.read_text(encoding="utf-8").split("---\n", 2)[2].strip()
 
     return mcp

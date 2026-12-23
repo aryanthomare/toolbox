@@ -17,6 +17,12 @@
     <string>-m</string>
     <string>toolbox</string>
   </array>
+  <!-- Lets Toolbox find git, uv and OpenCode. "which opencode" shows its folder. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/CHANGE/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

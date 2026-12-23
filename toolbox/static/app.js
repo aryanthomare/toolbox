@@ -33,25 +33,21 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-class LoggedOut extends Error {}
-
 async function api(method, path, body) {
-  const options = { method };
+  // The header makes Cloudflare answer 401 instead of redirecting when the login has expired.
+  const options = { method, headers: { "X-Requested-With": "XMLHttpRequest" } };
   if (body instanceof FormData) options.body = body;
   else if (body !== undefined) {
     options.body = JSON.stringify(body);
-    options.headers = { "Content-Type": "application/json" };
+    options.headers["Content-Type"] = "application/json";
   }
   let reply;
   try {
     reply = await fetch(`/api${path}`, options);
   } catch {
-    throw new Error("Can't reach Toolbox. Check that you're on the private network, then try again.");
+    throw new Error("Can't reach Toolbox. Check your connection, then reload the page.");
   }
-  if (reply.status === 401 && path !== "/login") {
-    showLogin();
-    throw new LoggedOut("Log in again to continue.");
-  }
+  if (reply.status === 401) throw new Error("Your login has expired. Reload the page to log in again.");
   const data = reply.status === 204 ? null : await reply.json().catch(() => null);
   if (!reply.ok) throw new Error(data?.detail ?? `Something went wrong (error ${reply.status}).`);
   return data;
@@ -120,32 +116,6 @@ function ask(title, action, danger, ...content) {
   });
 }
 
-function showLogin() {
-  visit++;
-  const password = h("input", { type: "password", name: "password", autocomplete: "current-password", required: true });
-  const error = h("p", { className: "error", role: "alert" });
-  const button = h("button", { className: "main" }, "Log in");
-  const form = h("form", { className: "panel login" }, heading("Toolbox"), h("label", {}, "Password", password), error, button);
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    button.disabled = true;
-    error.textContent = "";
-    try {
-      await api("POST", "/login", { password: password.value });
-      if ((await fetch("/api/status")).status === 401) {
-        throw new Error("Your browser didn't keep the login. Open Toolbox at its https:// address, or use Chrome or Firefox on this computer.");
-      }
-      route();
-    } catch (e) {
-      error.textContent = e.message;
-      button.disabled = false;
-      password.select();
-    }
-  };
-  show("Log in", form);
-  password.focus();
-}
-
 function card(part) {
   const picture = part.photos.length
     ? h("img", { className: "photo", src: photoUrl(part, part.photos[0]), alt: "", loading: "lazy" })
@@ -210,11 +180,10 @@ async function showLibrary() {
 
   const add = h("button", { type: "button", className: "main" }, "Add part");
   add.onclick = () => addPart();
-  const logout = h("button", { type: "button" }, "Log out");
-  logout.onclick = () => act(logout, async () => { await api("POST", "/logout"); showLogin(); });
 
   show("Toolbox",
-    h("header", { className: "bar" }, heading("Toolbox"), h("div", { className: "row" }, logout, add)),
+    h("header", { className: "bar" }, heading("Toolbox"),
+      h("div", { className: "row" }, status.agent && h("a", { className: "button", href: "#/agent" }, "Ask agent"), add)),
     status.backup === "behind" && h("p", { className: "notice" }, "Backup is behind. Changes are saved here, and the next change will try the backup again."),
     status.damaged.length > 0 && h("p", { className: "notice" }, `Can't read the details of: ${status.damaged.join(", ")}. Restore them from the library's git history.`),
     h("div", { className: "filters", role: "search" },
@@ -257,7 +226,6 @@ function addPart() {
       if (photo.files.length) await api("POST", `/parts/${part.id}/photos`, photoForm(photo.files[0]));
       finish();
     } catch (e) {
-      if (e instanceof LoggedOut) return dialog.close();
       error.textContent = part ? `The part was added, but its photo wasn't. ${e.message}` : e.message;
       if (part) {
         // Keep the part and let the photo be tried again.
@@ -308,7 +276,6 @@ function editPart(part) {
       drawPart(updated);
       say("Changes saved");
     } catch (e) {
-      if (e instanceof LoggedOut) return dialog.close();
       error.textContent = e.message;
       save.disabled = false;
     }
@@ -369,13 +336,20 @@ function table(head, rows) {
     h("tbody", {}, rows.map(([first, ...rest]) => h("tr", {}, h("th", { scope: "row" }, first), rest.map((t) => h("td", {}, t)))))));
 }
 
+const onshapeWarning = () => [
+  h("p", {}, "On a Free Onshape account, anyone can see the model and its name."),
+  h("p", {}, "If the model came from a manufacturer, check that its terms allow sharing it."),
+];
+
 const source = (kind, note) => SOURCES[kind] + (note ? ` (${note})` : "");
 
 function cadPanel(part, status) {
   const cad = part.cad;
   if (!cad) {
     return h("section", { className: "panel" }, h("h2", {}, "CAD model"),
-      h("p", {}, "No model yet. Ask Claude to make one from the datasheet, for example: ",
+      status.agent
+        ? h("p", {}, "No model yet. Press Research to have the agent find the part's sizes and make one.")
+        : h("p", {}, "No model yet. Ask Claude to make one from the datasheet, for example: ",
         h("em", {}, `"Make a CAD model for ${part.id} in Toolbox."`)));
   }
   import("/static/model-viewer.min.js").catch(() => say("The 3D view couldn't be loaded. You can still download the STEP file."));
@@ -410,8 +384,7 @@ function cadPanel(part, status) {
   const send = h("button", { type: "button" }, link?.state === "outdated" ? "Update in Onshape" : "Upload to Onshape");
   send.onclick = () => act(send, async () => {
     const yes = await ask("Upload this model to Onshape?", send.textContent, false,
-      h("p", {}, "On a Free Onshape account, anyone can see the model and its name."),
-      h("p", {}, "If the model came from a manufacturer, check that its terms allow sharing it."),
+      ...onshapeWarning(),
       link?.element_id && h("p", {}, "This replaces the earlier upload. Enclosures that use it may need their references checked."));
     if (!yes) return;
     say("Uploading to Onshape. This can take a minute…");
@@ -434,12 +407,14 @@ function cadPanel(part, status) {
     ["pending", "failed"].includes(link?.state) && h("p", { className: "quiet" }, "The last Onshape upload didn't finish. Upload again to continue it."));
 }
 
-let lastStatus = { onshape: false };
+let lastStatus = { onshape: false, agent: false };
 
 function drawPart(part) {
   if (window.location.hash !== `#/part/${part.id}`) return; // the user has moved on
   const edit = h("button", { type: "button" }, "Edit");
   edit.onclick = () => editPart(part);
+  const research = h("button", { type: "button" }, "Research");
+  research.onclick = () => act(research, () => startChat(`Research ${part.name} (${part.id}) in Toolbox`));
   const remove = h("button", { type: "button", className: "danger" }, "Delete part");
   remove.onclick = () => act(remove, async () => {
     if (!(await ask(`Delete ${part.name}?`, "Delete part", true,
@@ -451,7 +426,8 @@ function drawPart(part) {
   const specs = Object.entries(part.specs);
   show(part.name,
     h("nav", { className: "bar" }, h("a", { href: "#/" }, "← All parts")),
-    h("header", { className: "bar" }, h("div", { className: "stack" }, heading(part.name), h("div", {}, tape(part.location))), edit),
+    h("header", { className: "bar" }, h("div", { className: "stack" }, heading(part.name), h("div", {}, tape(part.location))),
+      h("div", { className: "row" }, lastStatus.agent && research, edit)),
     h("div", { className: "part" },
       h("div", { className: "stack" }, photosPanel(part, part.name),
         h("section", { className: "panel" }, h("h2", {}, "Details"), stockPanel(part),
@@ -472,12 +448,143 @@ async function showPart(id) {
   drawPart(part);
 }
 
+const CHAT_STATES = {
+  waiting: "Waiting for another job to finish",
+  working: "Working…",
+  asking: "Waiting for your answer",
+  stopped: "Stopped",
+  failed: "Failed",
+  done: "",
+};
+
+async function startChat(text) {
+  const { id } = await api("POST", "/agent/chats", { text });
+  window.location.hash = `#/agent/${id}`;
+}
+
+/** A message box that keeps its text if sending fails. */
+function messageForm(label, placeholder, send) {
+  const box = h("textarea", { rows: 3, placeholder, maxLength: 20000 });
+  const button = h("button", { className: "main" }, "Send");
+  const form = h("form", { className: "message" }, h("label", {}, label, box), h("div", { className: "row actions" }, button));
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (box.value.trim()) act(button, async () => { await send(box.value); box.value = ""; });
+  };
+  box.onkeydown = (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) form.requestSubmit();
+  };
+  return form;
+}
+
+async function showAgent() {
+  const me = ++visit;
+  const { chats, warning } = await api("GET", "/agent/chats");
+  if (me !== visit) return;
+  show("Ask agent",
+    h("nav", { className: "bar" }, h("a", { href: "#/" }, "← All parts")),
+    h("header", { className: "bar" }, heading("Ask agent")),
+    warning && h("p", { className: "notice" }, warning),
+    h("div", { className: "stack" },
+      h("section", { className: "panel" },
+        messageForm("New chat", "Which 3.3 V sensors do I have?", startChat),
+        h("p", { className: "quiet" }, "The agent uses the model on your Mac. It asks you before it adds or changes a part or runs a command. Start a new chat for each part.")),
+      h("section", { className: "panel" }, h("h2", {}, "Chats"),
+        chats.length
+          ? h("ul", { className: "chats" }, chats.map((c) => h("li", {},
+            h("a", { href: `#/agent/${c.id}` }, c.title), c.state && h("span", { className: "quiet" }, CHAT_STATES[c.state]))))
+          : h("p", { className: "quiet" }, "No chats yet."))));
+}
+
+function approvalCard(chat, approval, refresh) {
+  const answer = (allow) => async (event) => {
+    await act(event.currentTarget, () => api("POST", `/agent/chats/${chat.id}/approvals/${approval.id}`, { allow }));
+    await refresh();
+  };
+  const value = (v) => (typeof v !== "object" ? String(v)
+    : Array.isArray(v) ? JSON.stringify(v) : h("div", {}, Object.entries(v).map(([k, x]) => h("div", {}, `${k}: ${typeof x === "object" ? JSON.stringify(x) : x}`))));
+  const fields = Object.entries(approval.fields);
+  return h("section", { className: "panel approval", "aria-label": approval.title },
+    h("h2", {}, approval.title),
+    approval.command && h("pre", {}, approval.command),
+    fields.length > 0 && table(null, fields.map(([k, v]) => [k.replaceAll("_", " "), value(v)])),
+    approval.action === "shell" && h("p", {}, "It runs with your own access to the computer that hosts Toolbox."),
+    approval.action === "toolbox_upload_to_onshape" && onshapeWarning(),
+    approval.scripts.map((s) => h("details", { open: true }, h("summary", {}, s.name), h("pre", {}, s.text))),
+    h("div", { className: "row" },
+      h("button", { type: "button", className: "main", onclick: answer(true) }, "Allow"),
+      h("button", { type: "button", onclick: answer(false) }, "Refuse")),
+    h("p", { className: "quiet" }, "Refusing stops the job. You can then say what to change."));
+}
+
+async function showChat(id) {
+  const me = ++visit;
+  const path = `/agent/chats/${encodeURIComponent(id)}`;
+  const log = h("div", { className: "chat", role: "log" });
+  const approvals = h("div", { className: "stack" });
+  const status = h("p", { className: "quiet", role: "status" });
+  const problem = h("p", { className: "notice", hidden: true });
+  const stop = h("button", { type: "button" }, "Stop");
+  const remove = h("button", { type: "button", className: "danger" }, "Delete chat");
+  const form = messageForm("Message", "", async (text) => {
+    await api("POST", `${path}/messages`, { text });
+    await refresh();
+  });
+  let drawn = "", timer, request = 0;
+
+  const draw = (chat) => {
+    const running = ["waiting", "working", "asking"].includes(chat.state);
+    clearTimeout(timer);
+    if (running) timer = setTimeout(() => refresh().catch(retry), 1500);
+    // Redraw only what changed, so reading a card or typing isn't interrupted.
+    if (JSON.stringify(chat) === drawn) return;
+    drawn = JSON.stringify(chat);
+    const atEnd = window.innerHeight + window.scrollY > document.body.scrollHeight - 80;
+    log.replaceChildren(...chat.items.map((i) => h("p", { className: i.kind }, i.kind === "you" && h("span", { className: "quiet" }, "You"), i.text)));
+    approvals.replaceChildren(...chat.approvals.map((a) => approvalCard(chat, a, refresh)));
+    const started = chat.items.at(-1)?.kind !== "you";
+    status.textContent = chat.state === "working" && !started
+      ? "Waiting for the model. The first reply can take a few minutes." : CHAT_STATES[chat.state];
+    problem.textContent = chat.error;
+    problem.hidden = !chat.error;
+    stop.hidden = !running;
+    form.hidden = running;
+    if (atEnd) window.scrollTo(0, document.body.scrollHeight);
+  };
+  const refresh = async () => {
+    const mine = ++request;
+    const chat = await api("GET", path);
+    if (me === visit && mine === request) draw(chat);
+    return chat;
+  };
+  const retry = (error) => {
+    if (me !== visit) return;
+    say(error.message);
+    timer = setTimeout(() => refresh().catch(retry), 5000);
+  };
+  stop.onclick = () => act(stop, async () => { await api("POST", `${path}/stop`); await refresh(); });
+  remove.onclick = () => act(remove, async () => {
+    if (!(await ask("Delete this chat?", "Delete chat", true, h("p", {}, "This also stops its job. Parts it added stay in your library. You can't undo this.")))) return;
+    await api("DELETE", path);
+    window.location.hash = "#/agent";
+    say("Chat deleted");
+  });
+
+  const chat = await api("GET", path);
+  if (me !== visit) return;
+  show(chat.title,
+    h("nav", { className: "bar" }, h("a", { href: "#/agent" }, "← All chats"), remove),
+    h("header", { className: "bar" }, heading(chat.title)),
+    h("div", { className: "stack" }, log, approvals, problem, h("div", { className: "row" }, status, stop), form));
+  draw(chat);
+}
+
 async function route() {
-  const match = window.location.hash.match(/^#\/part\/([^/]+)$/);
+  const [, page, id] = window.location.hash.match(/^#\/(part|agent)(?:\/([^/]+))?$/) ?? [];
   try {
-    await (match ? showPart(match[1]) : showLibrary());
+    if (page === "agent") await (id ? showChat(id) : showAgent());
+    else await (id ? showPart(id) : showLibrary());
   } catch (error) {
-    if (error instanceof LoggedOut) return;
     show("Problem", h("nav", { className: "bar" }, h("a", { href: "#/" }, "← All parts")), heading("This page can't be shown"), h("p", {}, error.message));
   }
 }

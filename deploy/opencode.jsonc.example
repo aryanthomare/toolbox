@@ -1,0 +1,79 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // The model on the Mac, over Tailscale because that link is encrypted.
+  "model": "mac/qwen4-35b-a3b-fast",
+  "providers": {
+    "mac": {
+      "name": "Mac",
+      "env": ["LLM_API_KEY"], // Toolbox passes it on from its .env
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://YOUR-MAC:8080/v1", "headerTimeout": 900000 },
+      "models": {
+        "qwen4-35b-a3b-fast": {
+          "name": "Qwen4 35B (Mac)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 32768, "output": 6144 }
+        }
+      }
+    }
+  },
+
+  "mcp": {
+    "servers": {
+      "toolbox": {
+        "type": "remote",
+        "url": "http://localhost:8765/mcp/",
+        "oauth": false,
+        "codemode": false, // gives the model Toolbox's tools directly, which is easier for smaller models
+        "headers": { "Authorization": "Bearer {env:TOOLBOX_TOKEN}" }
+      }
+    }
+  },
+
+  // Searches go to this service. Without a choice here, OpenCode waits for an answer the web page can't give.
+  "websearch": { "provider": "exa" },
+
+  // Shorten a chat only when this many tokens are left, besides the room for a reply.
+  "compaction": { "buffer": 2000 },
+
+  // Long web pages would fill the memory. The research guide is about 9,000 bytes and must fit.
+  "tool_output": { "max_bytes": 10000 },
+
+  // The last matching rule wins.
+  "permissions": [
+    // Everything not named below is off. OpenCode's other tools could start jobs outside these rules, and
+    // describing them fills the model's small memory. The web page can't show the question tool's forms.
+    { "action": "*", "resource": "*", "effect": "deny" },
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "grep", "resource": "*", "effect": "allow" },
+    { "action": "websearch", "resource": "*", "effect": "allow" },
+    { "action": "toolbox_*", "resource": "*", "effect": "allow" },
+    { "action": "toolbox_add_part", "resource": "*", "effect": "ask" },
+    { "action": "toolbox_update_part", "resource": "*", "effect": "ask" },
+    { "action": "toolbox_upload_to_onshape", "resource": "*", "effect": "ask" },
+    { "action": "webfetch", "resource": "*", "effect": "allow" },
+    // Nothing on this computer or the private network.
+    { "action": "webfetch", "resource": "*://localhost*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://*.localhost*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://*.local", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://*.local:*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://*.local/*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://*.ts.net*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://127.*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://0*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://10.*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://100.*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://169.254.*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://172.*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://192.168.*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://[*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*://*@*", "effect": "deny" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    // Where OpenCode keeps the full text of pages it cut short.
+    { "action": "external_directory", "resource": "~/.local/share/opencode/tool-output/*", "effect": "allow" }
+  ]
+}

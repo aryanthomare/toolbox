@@ -28,11 +28,11 @@ Storage: plain files were chosen over a database, so the library is readable, ea
 ## Hosting
 
 - One Python process on the always-on Mac serves the web page, file API and MCP server at one address.
-- Reachable at home or over a private VPN (Tailscale), which also provides HTTPS **(call)**.
-- Settings come from environment variables: data folder, web password, agent token, Onshape keys. Secrets are never committed. The server refuses to start without the password and token.
+- Reachable at the owner's own domain through a Cloudflare tunnel, which also provides HTTPS. (Changed 2026-12-23; it was Tailscale.)
+- Settings come from environment variables: data folder, agent token, Cloudflare Access team and AUD tag, Onshape keys. Secrets are never committed. The server refuses to start without the data folder and token.
 - No Mac-only code, so it also runs on Windows for development and can move to another server.
-- The web page uses password login. The file API and MCP use the agent token.
-- Claude Code on the PC and Mac can connect. Connectors in the claude.ai apps cannot, because they connect from Anthropic's servers and cannot reach a private network. The phone uses the web page.
+- People log in with Google through Cloudflare Access, and the server checks Cloudflare's signature on every request. The computer running Toolbox needs no login at localhost. The file API and MCP use the agent token, plus a Cloudflare service token from other computers. (Changed 2026-12-23; it was a password.)
+- Claude Code on the PC and Mac can connect. Connectors in the claude.ai apps cannot, because they can't send the Cloudflare service token. The phone uses the web page.
 
 ## Data
 

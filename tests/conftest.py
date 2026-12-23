@@ -2,6 +2,7 @@ import io
 import subprocess
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from toolbox.backup import Backup
@@ -16,6 +17,12 @@ def git():
         ).stdout.strip()
 
     return run
+
+
+@pytest.fixture
+def local():
+    """A browser on the same computer, which needs no login."""
+    return lambda app: TestClient(app, base_url="http://localhost:8765", client=("127.0.0.1", 50000))
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ from PIL import Image
 from toolbox.app import Settings, create_app
 from toolbox.models import PartFields
 
-PASSWORD, TOKEN = "correct horse", "agent-token-123"
+TOKEN = "agent-token-123"
 AGENT = {"Authorization": f"Bearer {TOKEN}"}
 
 
@@ -20,7 +20,7 @@ def png():
 
 @pytest.fixture
 def app(tmp_path):
-    return create_app(Settings(data=tmp_path / "library", password=PASSWORD, token=TOKEN))
+    return create_app(Settings(data=tmp_path / "library", token=TOKEN))
 
 
 @pytest.fixture
@@ -30,15 +30,13 @@ def anon(app):
 
 
 @pytest.fixture
-def web(app, anon):
-    client = TestClient(app, base_url="https://testserver")
-    assert client.post("/api/login", json={"password": PASSWORD}).status_code == 204
-    return client
+def web(app, anon, local):
+    return local(app)
 
 
-@pytest.mark.parametrize("missing", ["TOOLBOX_DATA", "TOOLBOX_PASSWORD", "TOOLBOX_TOKEN"])
+@pytest.mark.parametrize("missing", ["TOOLBOX_DATA", "TOOLBOX_TOKEN"])
 def test_missing_secret_stops_start(monkeypatch, tmp_path, missing):
-    for name in ("TOOLBOX_DATA", "TOOLBOX_PASSWORD", "TOOLBOX_TOKEN"):
+    for name in ("TOOLBOX_DATA", "TOOLBOX_TOKEN"):
         monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.setenv(missing, "")
     with pytest.raises(SystemExit, match=missing):
@@ -46,7 +44,7 @@ def test_missing_secret_stops_start(monkeypatch, tmp_path, missing):
 
 
 def test_settings_defaults(monkeypatch, tmp_path):
-    for name in ("TOOLBOX_DATA", "TOOLBOX_PASSWORD", "TOOLBOX_TOKEN"):
+    for name in ("TOOLBOX_DATA", "TOOLBOX_TOKEN"):
         monkeypatch.setenv(name, str(tmp_path))
     for name in ("TOOLBOX_HOST", "TOOLBOX_PORT", "TOOLBOX_URL"):
         monkeypatch.setenv(name, "")
@@ -59,28 +57,13 @@ def test_every_api_route_needs_login(app, anon):
         (method, path)
         for path, methods in app.openapi()["paths"].items()
         for method in methods
-        if path.startswith("/api") and path != "/api/login"
+        if path.startswith("/api")
     ]
     assert len(routes) >= 10
     for method, path in routes:
         assert anon.request(method, path).status_code == 401, (method, path)
-    for path in ("/docs", "/openapi.json", "/anything", "//api/parts"):
+    for path in ("/", "/static/app.js", "/docs", "/openapi.json", "/anything", "//api/parts"):
         assert anon.get(path).status_code == 401, path
-
-
-def test_password_and_token_work(anon, web):
-    assert anon.get("/api/parts", headers=AGENT).json() == []
-    assert web.get("/api/parts").json() == []
-    cookie = web.cookies.jar.__iter__().__next__()
-    assert cookie.secure and cookie.has_nonstandard_attr("httponly")
-    web.post("/api/logout")
-    assert web.get("/api/parts").status_code == 401
-
-
-def test_wrong_password_and_token_fail(anon):
-    assert anon.post("/api/login", json={"password": "wrong é"}).status_code == 401
-    for value in ("Bearer nope", "Bearer ", TOKEN, "Bearer é".encode()):
-        assert anon.get("/api/parts", headers={"Authorization": value}).status_code == 401
 
 
 def test_agent_cannot_delete(anon, web):
@@ -133,27 +116,27 @@ def test_errors_are_readable(app, web):
     (app.state.library.folder("servo") / "part.json").write_text("{")
     assert web.get("/api/parts/servo").status_code == 409
     status = web.get("/api/status").json()
-    assert status == {"backup": "no_remote", "damaged": ["servo"], "onshape": False}
+    assert status == {"backup": "no_remote", "damaged": ["servo"], "onshape": False, "agent": False}
 
 
-def test_page_loads_without_login(app, anon):
+def test_page_loads(app, web):
     app.state.library.add(PartFields(name="Secret gadget"))
-    page = anon.get("/")
+    page = web.get("/")
     assert page.status_code == 200
     assert "<title>Toolbox</title>" in page.text
     assert "Secret gadget" not in page.text
     for name in ("app.js", "style.css", "model-viewer.min.js"):
-        assert anon.get(f"/static/{name}").status_code == 200, name
-    assert anon.get("/static/../app.py").status_code in (401, 404)
+        assert web.get(f"/static/{name}").status_code == 200, name
+    assert web.get("/static/../app.py").status_code == 404
 
 
-def test_security_header(anon):
-    policy = anon.get("/").headers["content-security-policy"]
+def test_security_header(web):
+    policy = web.get("/").headers["content-security-policy"]
     assert "default-src 'self'" in policy
     assert "script-src 'self' 'wasm-unsafe-eval'" in policy
     assert "frame-ancestors 'none'" in policy
 
 
-def test_no_external_scripts(anon):
+def test_no_external_scripts(web):
     for path in ("/", "/static/app.js", "/static/style.css"):
-        assert not re.search(r"""(src|href|url|import|fetch)\W{0,3}(https?:)?//""", anon.get(path).text), path
+        assert not re.search(r"""(src|href|url|import|fetch)\W{0,3}(https?:)?//""", web.get(path).text), path

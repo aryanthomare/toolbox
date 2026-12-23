@@ -86,11 +86,26 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; vertical-align: top; padding: 0.4rem 0.75rem 0.4rem 0; border-bottom: 1px solid var(--edge); }
 td { overflow-wrap: break-word; }
 
+[hidden] { display: none !important; }
+.message .actions { justify-content: flex-end; }
+.chats { list-style: none; margin: 0; padding: 0; }
+.chats li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; border-top: 1px solid var(--edge); }
+.chats a { padding: 0.6rem 0; overflow-wrap: anywhere; }
+.chats span { align-self: center; }
+.chat { display: grid; gap: 0.75rem; }
+.chat p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat .you, .chat .agent { background: var(--drawer); border: 1px solid var(--edge); border-radius: 6px; padding: 0.75rem 1rem; }
+.chat .you { background: #e3eef2; border-color: var(--mat); }
+.chat .you span { display: block; font-size: 0.9rem; }
+.chat .step { color: var(--quiet); font-size: 0.9rem; padding-left: 1rem; }
+.approval { border: 2px solid var(--amber); }
+pre { margin: 0; padding: 0.75rem; max-height: 24rem; overflow: auto; background: #fff; border: 1px solid var(--edge); white-space: pre-wrap; overflow-wrap: anywhere; }
+summary { cursor: pointer; padding: 0.5rem 0; font-weight: 600; }
+
 dialog { width: min(34rem, calc(100vw - 2rem)); border: 1px solid var(--edge); border-radius: 6px; padding: 1.25rem; color: inherit; background: var(--drawer); }
 dialog::backdrop { background: rgb(26 35 41 / 0.6); }
 dialog h2 { margin-bottom: 1rem; }
 dialog .actions { justify-content: flex-end; margin-top: 0.5rem; }
-.login { max-width: 22rem; margin: 15vh auto 0; }
 
 #toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); max-width: calc(100vw - 2rem); background: var(--ink); color: #fff; padding: 0.6rem 1rem; border-radius: 4px; z-index: 1; }
 #toast:empty { display: none; }

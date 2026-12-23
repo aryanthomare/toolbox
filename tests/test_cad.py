@@ -178,12 +178,11 @@ def test_script_never_runs(library, part, plate, tmp_path):
     assert not marker.exists()
 
 
-def test_model_over_http(tmp_path, plate):
-    app = create_app(Settings(data=tmp_path / "library", password="pw", token="agent-token"))
+def test_model_over_http(tmp_path, plate, local):
+    app = create_app(Settings(data=tmp_path / "library", token="agent-token"))
     with TestClient(app, base_url="https://testserver") as agent:
         agent.headers.update(AGENT)
-        web = TestClient(app, base_url="https://testserver")
-        web.post("/api/login", json={"password": "pw"})
+        web = local(app)
         agent.post("/api/parts", json={"name": "ESP32"})
         url = "/api/parts/esp32/model"
 

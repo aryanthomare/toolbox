@@ -9,11 +9,13 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .backup import Backup
 from .library import DamagedPart, Library, PartNotFound
+from .mcp_tools import build_mcp
 from .models import CadDetails, Part, PartFields
 
 MB = 1024 * 1024
@@ -102,10 +104,19 @@ class Verified(BaseModel):
 
 def create_app(settings: Settings) -> FastAPI:
     library = Library(settings.data, Backup(settings.data))
+    mcp = build_mcp(library, settings.url)
+    mcp_app = mcp.streamable_http_app(
+        streamable_http_path="/",
+        stateless_http=True,
+        json_response=True,
+        # Off because the guard below needs the agent token for every MCP request.
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
+        async with mcp.session_manager.run():
+            yield
         await asyncio.to_thread(library.backup.wait)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -118,6 +129,8 @@ def create_app(settings: Settings) -> FastAPI:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() == "bearer" and same(token, settings.token):
             request.state.who = "agent"
+        elif path == "/mcp" or path.startswith("/mcp/"):
+            return problem(401, "MCP needs the agent token")
         elif request.session.get("web"):
             request.state.who = "web"
         elif path not in ("/", "/api/login") and not path.startswith("/static/"):
@@ -226,5 +239,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.put("/api/parts/{id}/verified", dependencies=[Depends(web_only)])
     def verified(id: str, body: Verified) -> Part:
         return library.set_verified(id, body.verified)
+
+    app.mount("/mcp", mcp_app)
 
     return app

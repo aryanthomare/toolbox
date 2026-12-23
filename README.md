@@ -70,7 +70,7 @@ Try: "Add this to Toolbox: three of these, drawer B2" with a photo, "Identify th
 ## Onshape
 
 1. Create a document called "Toolbox Parts". Its address holds both ids: `/documents/<document id>/w/<workspace id>/`.
-2. Create an API key that can read and write documents, in the Onshape developer portal.
+2. In Onshape, open My account > Developer > API keys and create a key that can read and write documents. The secret is shown only once.
 3. Fill in the four `ONSHAPE_` settings and restart.
 
 Models are uploaded only when you ask. Documents on a Free account are public. API calls have a [yearly limit](https://onshape-public.github.io/docs/auth/limits).

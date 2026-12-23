@@ -1,17 +1,17 @@
 {
   "$schema": "https://opencode.ai/config.json",
 
-  // The model on the Mac, over Tailscale because that link is encrypted.
-  "model": "mac/qwen4-35b-a3b-fast",
+  // The model on the Mac. LLM_URL, LLM_MODEL and LLM_API_KEY come from Toolbox's .env.
+  "model": "mac/{env:LLM_MODEL}",
   "providers": {
     "mac": {
       "name": "Mac",
       "env": ["LLM_API_KEY"], // Toolbox passes it on from its .env
       "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "http://YOUR-MAC:8080/v1", "headerTimeout": 900000 },
+      "settings": { "baseURL": "{env:LLM_URL}", "headerTimeout": 900000 },
       "models": {
-        "qwen4-35b-a3b-fast": {
-          "name": "Qwen4 35B (Mac)",
+        "{env:LLM_MODEL}": {
+          "name": "Model on the Mac",
           "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
           "limit": { "context": 32768, "output": 6144 }
         }

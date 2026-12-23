@@ -140,6 +140,17 @@ def test_one_job_at_a_time(web):
     assert read(web, third)["state"] == "stopped"
 
 
+def test_an_update_can_tell_when_a_job_is_running(web):
+    busy = lambda: web.get("/api/status").json()["agent_busy"]  # noqa: E731
+    assert busy() is False
+    id = start(web, "slow one")
+    waiting = start(web, "slow two")
+    assert busy() is True
+    web.post(f"/api/agent/chats/{waiting}/stop")
+    web.post(f"/api/agent/chats/{id}/stop")
+    assert busy() is False
+
+
 def test_a_busy_chat_refuses_another_message(web):
     id = start(web, "slow one")
     assert web.post(f"/api/agent/chats/{id}/messages", json={"text": "more"}).status_code == 409

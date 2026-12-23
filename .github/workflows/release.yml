@@ -1,0 +1,73 @@
+# Tests every change. A change on main that passes becomes the version the server installs.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", README.md, CLAUDE.md]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build with tests
+        uses: docker/build-push-action@v7
+        with:
+          target: test
+          tags: toolbox:test
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Test
+        run: docker run --rm toolbox:test
+
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          tags: ${{ env.IMAGE }}:latest,${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          load: true
+          provenance: false
+          cache-from: type=gha
+      - name: Check that it starts
+        run: |
+          docker run -d --name toolbox --cap-drop ALL --security-opt no-new-privileges -e TOOLBOX_TOKEN=check -e LLM_URL=http://127.0.0.1:1/v1 -e LLM_MODEL=none "$IMAGE:latest"
+          for i in $(seq 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' toolbox)" = healthy ] && exit 0
+            sleep 1
+          done
+          docker logs toolbox
+          exit 1
+
+      - name: Log in to GitHub's image storage
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"

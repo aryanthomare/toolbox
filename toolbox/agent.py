@@ -207,6 +207,11 @@ class Agent:
 
     # What the page can do
 
+    def busy(self) -> bool:
+        """Whether a restart would interrupt a job."""
+        with self.lock:
+            return bool(self.queue) or self._busy()
+
     def chats(self) -> dict:
         with self.lock:
             found = self._call(

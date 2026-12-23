@@ -1,0 +1,8 @@
+*
+!toolbox
+!tests
+!pyproject.toml
+!uv.lock
+!deploy
+!.claude/skills
+**/__pycache__

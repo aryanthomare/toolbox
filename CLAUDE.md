@@ -9,5 +9,7 @@ Parts library: FastAPI web page and API, plus an MCP server, over plain files. S
 - Units are mm. Origin is the lower-left footprint corner seen from above, Z = 0 at the underside.
 - Agents can never mark a model verified or delete a part. Never run an uploaded CAD script on the server.
 - Onshape gets only the part name and STEP file, and only when the owner asks. Uploads may be public and use a yearly call limit, so never call the real API in tests.
+- A push to `main` is a release: GitHub tests it, builds the Docker image, and the server installs it within minutes. Changes to `deploy/server/compose.yaml` or `update.sh` must also be copied to the server by hand (see `deploy/SERVER.md`).
+- `deploy/opencode.jsonc.example` is the live agent configuration on the server, not only an example.
 - Never commit secrets or library data here.
-- Must run on Windows and macOS. Nothing here is Windows-only.
+- Must run on Windows, macOS and Linux. Nothing here is Windows-only.

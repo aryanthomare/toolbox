@@ -1,4 +1,5 @@
 import functools
+from contextvars import ContextVar
 from pathlib import Path
 
 from mcp.server.mcpserver import Image, MCPServer
@@ -9,6 +10,9 @@ from .models import CadDetails, Part, PartFields
 from .onshape import NOT_CONFIGURED, Onshape, OnshapeError, upload_part
 
 GUIDE = Path(__file__).parent.parent / ".claude/skills/research-part/SKILL.md"  # Claude Code loads the same file
+
+# Set for a request from this computer, whose agent has no Cloudflare pass for the public address.
+local_address: ContextVar[str] = ContextVar("local_address", default="")
 
 INSTRUCTIONS = """\
 Toolbox is the owner's library of the electronics and hardware they have: what each part is, how many, \
@@ -52,9 +56,10 @@ def build_mcp(library: Library, base_url: str, onshape: Onshape | None) -> MCPSe
         return mcp.tool()(run)
 
     def describe(part: Part) -> dict:
-        url = f"{base_url}/api/parts/{part.id}"
+        base = local_address.get() or base_url
+        url = f"{base}/api/parts/{part.id}"
         curl = 'curl --fail-with-body -H "Authorization: Bearer $TOOLBOX_TOKEN"'
-        if base_url.startswith("https://"):  # Cloudflare Access lets agents in with a service token
+        if base.startswith("https://"):  # Cloudflare Access lets agents in with a service token
             curl += ' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID"'
             curl += ' -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET"'
         files = {

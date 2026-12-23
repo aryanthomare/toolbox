@@ -22,7 +22,7 @@ from .access import CloudflareAccess
 from .agent import Agent, AgentError, open_agent
 from .backup import Backup
 from .library import DamagedPart, Library, ModelChanged, PartNotFound
-from .mcp_tools import build_mcp
+from .mcp_tools import build_mcp, local_address
 from .models import CadDetails, Part, PartFields
 from .onshape import NOT_CONFIGURED, Onshape, OnshapeError, upload_part
 
@@ -191,6 +191,7 @@ def create_app(settings: Settings) -> FastAPI:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() == "bearer" and same(token, settings.token):
             request.state.who = "agent"
+            local_address.set(str(request.base_url).rstrip("/") if from_this_computer(request) else "")
         elif path == "/mcp" or path.startswith("/mcp/"):
             return problem(401, "MCP needs the agent token")
         else:
@@ -242,6 +243,7 @@ def create_app(settings: Settings) -> FastAPI:
             "damaged": library.damaged(),
             "onshape": settings.onshape is not None,
             "agent": agent is not None and request.state.who != "wifi",
+            "agent_busy": agent is not None and agent.busy(),
         }
 
     @app.get("/api/parts")

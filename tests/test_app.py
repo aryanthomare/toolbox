@@ -116,7 +116,7 @@ def test_errors_are_readable(app, web):
     (app.state.library.folder("servo") / "part.json").write_text("{")
     assert web.get("/api/parts/servo").status_code == 409
     status = web.get("/api/status").json()
-    assert status == {"backup": "no_remote", "damaged": ["servo"], "onshape": False, "agent": False}
+    assert status == {"backup": "no_remote", "damaged": ["servo"], "onshape": False, "agent": False, "agent_busy": False}
 
 
 def test_page_loads(app, web):

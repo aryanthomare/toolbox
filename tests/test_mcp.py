@@ -57,6 +57,23 @@ def test_mcp_needs_token(http, local):
     assert http.post("/mcp", json=body, headers=accept).status_code == 401
 
 
+def test_agent_on_the_same_computer_gets_local_addresses(http, local):
+    """It has no Cloudflare pass, so the public address would refuse its uploads."""
+
+    def upload_command(client):
+        params = {"name": "add_part", "arguments": {"name": "Servo"}}
+        reply = client.post(
+            "/mcp/",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+            headers={"Accept": "application/json, text/event-stream", "Authorization": f"Bearer {TOKEN}"},
+        )
+        return json.loads(reply.json()["result"]["content"][0]["text"])["files"]["upload_model"]
+
+    here = upload_command(local(http.app))
+    assert "http://localhost:8765/api/parts/servo/model" in here and "CF-Access" not in here
+    assert "https://mac.example/api/parts/servo-2/model" in upload_command(http)
+
+
 def test_tool_list(rpc):
     assert {t["name"] for t in rpc("tools/list")["tools"]} == {
         "search_parts", "get_part", "get_photo", "add_part", "update_part", "adjust_quantity", "set_cad_details",

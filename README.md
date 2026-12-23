@@ -29,7 +29,11 @@ To use a phone at home without Cloudflare, set `TOOLBOX_WIFI=1`, restart, and op
 
 If this repo is inside OneDrive, set `UV_PROJECT_ENVIRONMENT` to a folder outside it, so OneDrive doesn't sync the installed packages.
 
-## Host it on the Mac
+## Host it on a server
+
+[deploy/SERVER.md](deploy/SERVER.md) sets it up with Docker on a server with an Intel or AMD processor. After that, every push to `main` that passes the tests is installed there by itself.
+
+## Host it on the Mac without Docker
 
 1. Clone this repo, then follow "Run it" above.
 2. Copy `deploy/com.toolbox.server.plist.example` to `~/Library/LaunchAgents/com.toolbox.server.plist` and replace the paths marked `CHANGE`.
@@ -87,7 +91,7 @@ The instructions are in [.claude/skills/research-part/SKILL.md](.claude/skills/r
 
 1. Install OpenCode on the computer that runs Toolbox: `npm install -g @opencode/cli@2.6.7`. Other versions may not work with Toolbox.
 2. Make a folder outside this repo. Copy `deploy/opencode.jsonc.example` into it as `opencode.jsonc` and `deploy/AGENTS.md.example` as `AGENTS.md`.
-3. In `opencode.jsonc`, set the address and name of your model. If Toolbox doesn't use port 8765, change the `toolbox` address too.
+3. In `.env`, set `LLM_URL` and `LLM_MODEL` to the address and name of your model. If Toolbox doesn't use port 8765, change the `toolbox` address in `opencode.jsonc`.
 4. Set `TOOLBOX_AGENT_DIR` to the folder and `LLM_API_KEY` to the model server's key, then restart. If the buttons don't appear, Toolbox's log says why. On the Mac, the plist's `PATH` must include the folder that holds `opencode`.
 
 The agent shows you a card before it adds or changes a part, runs a command, or uploads to Onshape. Commands run with your own access to that computer, so read the command and script before you press **Allow**. It works on one chat at a time and can't see photos.

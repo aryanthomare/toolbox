@@ -1,0 +1,51 @@
+name: toolbox
+
+services:
+  toolbox:
+    image: ${TOOLBOX_IMAGE:-ghcr.io/aryanthomare/toolbox:latest}
+    restart: unless-stopped
+    init: true
+    ports: ["8765:8765"]
+    volumes: ["data:/data"]
+    stop_grace_period: 60s # time to finish saving and backing up
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment: # only what Toolbox needs, so the agent never sees the other keys in .env
+      TOOLBOX_TOKEN: ${TOOLBOX_TOKEN:?Set TOOLBOX_TOKEN in .env}
+      TOOLBOX_URL: ${TOOLBOX_URL:-}
+      TOOLBOX_WIFI: ${TOOLBOX_WIFI:-}
+      TOOLBOX_ACCESS_TEAM: ${TOOLBOX_ACCESS_TEAM:-}
+      TOOLBOX_ACCESS_AUD: ${TOOLBOX_ACCESS_AUD:-}
+      ONSHAPE_ACCESS_KEY: ${ONSHAPE_ACCESS_KEY:-}
+      ONSHAPE_SECRET_KEY: ${ONSHAPE_SECRET_KEY:-}
+      ONSHAPE_DOCUMENT_ID: ${ONSHAPE_DOCUMENT_ID:-}
+      ONSHAPE_WORKSPACE_ID: ${ONSHAPE_WORKSPACE_ID:-}
+      LLM_URL: ${LLM_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-qwen4-35b-a3b-fast}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+
+  # Installs new versions. It controls Docker, which is as powerful as an administrator, so it runs nothing else.
+  updater:
+    image: docker:29-cli
+    restart: unless-stopped
+    init: true
+    command: ["sh", "/deploy/update.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/deploy:ro
+    environment:
+      TOOLBOX_IMAGE: ${TOOLBOX_IMAGE:-ghcr.io/aryanthomare/toolbox:latest}
+      GITHUB_USER: ${GITHUB_USER:-}
+      GITHUB_PACKAGES_TOKEN: ${GITHUB_PACKAGES_TOKEN:-}
+
+  # Reaches Toolbox from outside through your domain. Starts only with COMPOSE_PROFILES=cloudflare in .env.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: [cloudflare]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+
+volumes:
+  data:

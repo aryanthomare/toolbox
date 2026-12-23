@@ -5,7 +5,8 @@ services:
     image: ${TOOLBOX_IMAGE:-ghcr.io/aryanthomare/toolbox:latest}
     restart: unless-stopped
     init: true
-    ports: ["8765:8765"]
+    # IPv4 only: Docker hides where an IPv6 visitor comes from, so one from the internet could look like home Wi-Fi.
+    ports: ["0.0.0.0:8765:8765"]
     volumes: ["data:/data"]
     stop_grace_period: 60s # time to finish saving and backing up
     cap_drop: [ALL]

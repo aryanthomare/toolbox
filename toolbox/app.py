@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ValidationError
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.staticfiles import StaticFiles
 
 from .backup import Backup
 from .library import DamagedPart, Library, PartNotFound
@@ -23,6 +24,12 @@ from .onshape import NOT_CONFIGURED, Onshape, OnshapeError, upload_part
 MB = 1024 * 1024
 PHOTO_LIMIT = 20 * MB
 STEP_LIMIT = 100 * MB
+STATIC = Path(__file__).parent / "static"
+CONTENT_POLICY = (
+    "default-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob:; "
+    "script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 FORM_OVERHEAD = 2 * MB  # the other form fields sent with a file
 
 
@@ -146,6 +153,8 @@ def create_app(settings: Settings) -> FastAPI:
                 return problem(413, f"The upload is larger than {body_limit(path) // MB} MB")
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = CONTENT_POLICY
+        response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     # Added last so it runs first and the guard can read the session.
@@ -164,6 +173,12 @@ def create_app(settings: Settings) -> FastAPI:
     app.add_exception_handler(ValueError, lambda request, error: problem(422, str(error)))
     for kind in (ValidationError, RequestValidationError):
         app.add_exception_handler(kind, lambda request, error: problem(422, readable(error.errors())))
+
+    @app.get("/")
+    def page() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC))
 
     @app.post("/api/login", status_code=204)
     async def login(body: Login, request: Request) -> None:

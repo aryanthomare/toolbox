@@ -1,10 +1,12 @@
 import io
+import re
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from toolbox.app import Settings, create_app
+from toolbox.models import PartFields
 
 PASSWORD, TOKEN = "correct horse", "agent-token-123"
 AGENT = {"Authorization": f"Bearer {TOKEN}"}
@@ -132,3 +134,26 @@ def test_errors_are_readable(app, web):
     assert web.get("/api/parts/servo").status_code == 409
     status = web.get("/api/status").json()
     assert status == {"backup": "no_remote", "damaged": ["servo"], "onshape": False}
+
+
+def test_page_loads_without_login(app, anon):
+    app.state.library.add(PartFields(name="Secret gadget"))
+    page = anon.get("/")
+    assert page.status_code == 200
+    assert "<title>Toolbox</title>" in page.text
+    assert "Secret gadget" not in page.text
+    for name in ("app.js", "style.css", "model-viewer.min.js"):
+        assert anon.get(f"/static/{name}").status_code == 200, name
+    assert anon.get("/static/../app.py").status_code in (401, 404)
+
+
+def test_security_header(anon):
+    policy = anon.get("/").headers["content-security-policy"]
+    assert "default-src 'self'" in policy
+    assert "script-src 'self' 'wasm-unsafe-eval'" in policy
+    assert "frame-ancestors 'none'" in policy
+
+
+def test_no_external_scripts(anon):
+    for path in ("/", "/static/app.js", "/static/style.css"):
+        assert not re.search(r"""(src|href|url|import|fetch)\W{0,3}(https?:)?//""", anon.get(path).text), path

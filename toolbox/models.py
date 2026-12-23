@@ -67,4 +67,5 @@ class Part(PartFields):
     id: str
     photos: list[str] = []
     cad: CadDetails | None = None
+    model_size: tuple[Length, Length, Length] | None = None  # measured from the STEP file
     onshape: OnshapeLink | None = None

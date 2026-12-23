@@ -15,7 +15,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=9"]
+dev = [
+    "pytest>=9",
+    "pytest-xdist>=3.9.0",
+]
 
 [tool.uv]
 package = false

@@ -2,6 +2,7 @@ import io
 import os
 import re
 import shutil
+import tempfile
 import threading
 import unicodedata
 import uuid
@@ -10,7 +11,8 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from .backup import Backup
-from .models import UNIDENTIFIED, Part, PartFields
+from .cad import check_details, has_estimates, inspect_step
+from .models import UNIDENTIFIED, CadDetails, Part, PartFields
 
 ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{n}" for d in ("com", "lpt") for n in range(1, 10))}
@@ -179,4 +181,54 @@ class Library:
             part.photos.remove(name)
             path.unlink(missing_ok=True)
             self.save(part, f"Delete photo from {id}")
+            return part
+
+    def model_file(self, id: str, kind: str) -> Path:
+        path = self.folder(id) / f"model.{kind}"
+        if not path.is_file():
+            raise PartNotFound(f"Part {id!r} has no CAD model")
+        return path
+
+    def set_model(self, id: str, step: bytes, details: CadDetails, script: str | None) -> Part:
+        self.get(id)
+        # Everything is checked away from the part, so a bad file leaves the old model alone.
+        with tempfile.TemporaryDirectory() as temp:
+            new_step, new_glb = Path(temp) / "model.step", Path(temp) / "model.glb"
+            new_step.write_bytes(step)
+            size = inspect_step(new_step, new_glb)
+            check_details(details, size)
+            glb = new_glb.read_bytes()
+        with self.lock:
+            part = self.get(id)
+            folder = self.folder(id)
+            write_file(folder / "model.step", step)
+            write_file(folder / "model.glb", glb)
+            if script:
+                write_file(folder / "model.py", script.encode())
+            else:
+                (folder / "model.py").unlink(missing_ok=True)
+            part = part.model_copy(update={"cad": details, "model_size": size})
+            self.save(part, f"Set CAD model of {id}")
+            return part
+
+    def _with_model(self, id: str) -> Part:
+        part = self.get(id)
+        if part.cad is None or part.model_size is None:
+            raise ValueError(f"Part {id!r} has no CAD model yet")
+        return part
+
+    def set_cad_details(self, id: str, details: CadDetails) -> Part:
+        with self.lock:
+            part = self._with_model(id)
+            check_details(details, part.model_size)
+            part.cad = details
+            self.save(part, f"Update CAD details of {id}")
+            return part
+
+    def set_verified(self, id: str, verified: bool) -> Part:
+        with self.lock:
+            part = self._with_model(id)
+            unverified = "approximate" if has_estimates(part.cad) else "from_datasheet"
+            part.cad.accuracy = "verified" if verified else unverified
+            self.save(part, f"{'Verify' if verified else 'Unverify'} CAD model of {id}")
             return part

@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ValidationError
@@ -14,7 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .backup import Backup
 from .library import DamagedPart, Library, PartNotFound
-from .models import Part, PartFields
+from .models import CadDetails, Part, PartFields
 
 MB = 1024 * 1024
 PHOTO_LIMIT = 20 * MB
@@ -94,6 +94,10 @@ class Login(BaseModel):
 
 class Change(BaseModel):
     delta: int
+
+
+class Verified(BaseModel):
+    verified: bool
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -204,5 +208,23 @@ def create_app(settings: Settings) -> FastAPI:
     @app.delete("/api/parts/{id}/photos/{name}")
     def delete_photo(id: str, name: str) -> Part:
         return library.delete_photo(id, name)
+
+    @app.put("/api/parts/{id}/model")
+    def set_model(id: str, step: UploadFile, details: str = Form(), script: str | None = Form(None)) -> Part:
+        parsed = CadDetails.model_validate_json(details)
+        return library.set_model(id, read_upload(step, STEP_LIMIT), parsed, script)
+
+    @app.get("/api/parts/{id}/model.step")
+    def step(id: str) -> FileResponse:
+        return FileResponse(library.model_file(id, "step"), media_type="model/step", filename=f"{id}.step")
+
+    @app.get("/api/parts/{id}/model.glb")
+    def glb(id: str) -> FileResponse:
+        path = library.model_file(id, "glb")
+        return FileResponse(path, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
+
+    @app.put("/api/parts/{id}/verified", dependencies=[Depends(web_only)])
+    def verified(id: str, body: Verified) -> Part:
+        return library.set_verified(id, body.verified)
 
     return app

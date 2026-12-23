@@ -24,7 +24,7 @@ Fill in `.env` before the last step:
 | `TOOLBOX_TOKEN` | Token for agents. Make one with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `TOOLBOX_URL` | The address agents use, such as `https://mac-name.tailnet-name.ts.net` |
 
-Open http://localhost:8765. Changing the password or token logs everyone out.
+Open http://localhost:8765 in Chrome or Firefox. Safari, and any other computer or phone, needs the `https://` address set up below, because the login is only kept over a secure connection. Changing the password or token logs everyone out.
 
 If this repo is inside OneDrive, set `UV_PROJECT_ENVIRONMENT` to a folder outside it, so OneDrive doesn't sync the installed packages.
 

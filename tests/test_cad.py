@@ -1,10 +1,12 @@
 import json
 
 import pytest
-from build123d import Box, Color, export_step
+from build123d import Box, Color, Cylinder, Pos, export_step
 from fastapi.testclient import TestClient
 
+from toolbox import library as module
 from toolbox.app import Settings, create_app
+from toolbox.library import ModelChanged
 from toolbox.models import CadDetails, PartFields
 
 AGENT = {"Authorization": "Bearer agent-token"}
@@ -24,6 +26,11 @@ def plate(tmp_path_factory):
 @pytest.fixture
 def part(library):
     return library.add(PartFields(name="ESP32"))
+
+
+def verify(library):
+    seen = library.get("esp32")
+    return library.set_verified("esp32", True, seen.cad, seen.model_sha256)
 
 
 def files(library):
@@ -66,7 +73,7 @@ def test_size_tolerance(library, part, plate):
 
 def test_failed_replacement_keeps_old_model(library, part, plate):
     library.set_model("esp32", plate, details(), "old script")
-    library.set_verified("esp32", True)
+    verify(library)
     before = files(library)
     for garbage in (b"garbage", b"", plate[: len(plate) // 2]):
         with pytest.raises(ValueError, match="STEP"):
@@ -104,15 +111,62 @@ def test_details_need_a_model_that_matches(library, part, plate):
 
 def test_replacement_removes_verified(library, part, plate):
     library.set_model("esp32", plate, details(), None)
-    assert library.set_verified("esp32", True).cad.accuracy == "verified"
+    assert verify(library).cad.accuracy == "verified"
     assert library.set_cad_details("esp32", details(origin_note="v2")).cad.accuracy == "from_datasheet"
-    library.set_verified("esp32", True)
+    verify(library)
     assert library.set_model("esp32", plate, details(), None).cad.accuracy == "from_datasheet"
+
+
+def test_verify_only_what_the_owner_saw(library, part, plate, tmp_path):
+    seen = library.set_model("esp32", plate, details(), None)
+    export_step(Box(51, 28, 1.6) - Pos(20, 10, 0) * Cylinder(1.5, 5), tmp_path / "other.step")
+    library.set_model("esp32", (tmp_path / "other.step").read_bytes(), details(), None)
+    with pytest.raises(ModelChanged):  # same details, different file
+        library.set_verified("esp32", True, seen.cad, seen.model_sha256)
+
+    seen = library.get("esp32")
+    library.set_cad_details("esp32", details(origin_note="edited"))
+    with pytest.raises(ModelChanged):  # same file, different details
+        library.set_verified("esp32", True, seen.cad, seen.model_sha256)
+    with pytest.raises(ModelChanged):
+        library.set_verified("esp32", True)
+    assert library.get("esp32").cad.accuracy == "from_datasheet"
+
+
+def fail_on(monkeypatch, name, error):
+    real = module.write_file
+
+    def write(path, data):
+        if path.name == name:
+            monkeypatch.setattr(module, "write_file", real)
+            raise error
+        real(path, data)
+
+    monkeypatch.setattr(module, "write_file", write)
+
+
+def test_failed_write_puts_the_old_model_back(library, part, plate, monkeypatch):
+    library.set_model("esp32", plate, details(), "old script")
+    verify(library)
+    before = files(library)
+    fail_on(monkeypatch, "model.glb", PermissionError("in use"))
+    with pytest.raises(PermissionError):
+        library.set_model("esp32", plate + b"\n", details(), "new script")
+    assert files(library) == before
+
+
+def test_crash_while_replacing_never_leaves_verified(library, part, plate, monkeypatch):
+    library.set_model("esp32", plate, details(), None)
+    verify(library)
+    fail_on(monkeypatch, "model.glb", SystemExit())
+    with pytest.raises(SystemExit):
+        library.set_model("esp32", plate + b"\n", details(), None)
+    assert library.get("esp32").cad.accuracy == "approximate"
 
 
 def test_unverify_returns_to_what_the_sources_allow(library, part, plate):
     library.set_model("esp32", plate, details(accuracy="approximate", source="estimated"), None)
-    library.set_verified("esp32", True)
+    verify(library)
     assert library.set_verified("esp32", False).cad.accuracy == "approximate"
 
 
@@ -147,5 +201,8 @@ def test_model_over_http(tmp_path, plate):
 
         verified = "/api/parts/esp32/verified"
         assert agent.put(verified, json={"verified": True}).status_code == 403
-        assert web.put(verified, json={"verified": True}).json()["cad"]["accuracy"] == "verified"
+        assert web.put(verified, json={"verified": True}).status_code == 409
+        seen = web.get("/api/parts/esp32").json()
+        body = {"verified": True, "cad": seen["cad"], "model_sha256": seen["model_sha256"]}
+        assert web.put(verified, json=body).json()["cad"]["accuracy"] == "verified"
         assert agent.patch("/api/parts/esp32", json={"cad": None}).status_code == 422

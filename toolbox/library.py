@@ -27,6 +27,10 @@ class DamagedPart(Exception):
     pass
 
 
+class ModelChanged(Exception):
+    pass
+
+
 def make_id(name: str) -> str:
     ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_name)[:50].strip("-") or "part"
@@ -120,11 +124,14 @@ class Library:
                 raise ValueError(f"Can't remove {-delta}: only {have} in stock")
             return self.update(id, {"quantity": have + delta})
 
+    def _require_backup(self, id: str) -> None:
+        if not self.backup.commit(f"Save {id} before deleting from it"):
+            raise ValueError("Not deleted: the backup isn't working, so it could not be recovered")
+
     def delete(self, id: str) -> None:
         with self.lock:
             folder = self.folder(id)
-            if not self.backup.commit(f"Save {id} before deleting it"):
-                raise ValueError("Not deleted: the backup isn't working, so the part could not be recovered")
+            self._require_backup(id)
             shutil.rmtree(folder)
             self.backup.commit(f"Delete {id}")
 
@@ -178,6 +185,7 @@ class Library:
     def delete_photo(self, id: str, name: str) -> Part:
         with self.lock:
             path = self.photo(id, name)
+            self._require_backup(id)
             part = self.get(id)
             part.photos.remove(name)
             path.unlink(missing_ok=True)
@@ -202,16 +210,31 @@ class Library:
         with self.lock:
             part = self.get(id)
             folder = self.folder(id)
-            write_file(folder / "model.step", step)
-            write_file(folder / "model.glb", glb)
-            if script:
-                write_file(folder / "model.py", script.encode())
-            else:
-                (folder / "model.py").unlink(missing_ok=True)
-            part = part.model_copy(update={"cad": details, "model_size": size})
-            if part.onshape and part.onshape.state == "done" and part.onshape.sha256 != hashlib.sha256(step).hexdigest():
-                part.onshape.state = "outdated"
-            self.save(part, f"Set CAD model of {id}")
+            names = ("model.step", "model.glb", "model.py", "part.json")
+            old = {folder / n: (folder / n).read_bytes() if (folder / n).exists() else None for n in names}
+            try:
+                if part.cad:
+                    # If the server dies part way, the mix of old and new must not look trustworthy.
+                    part.cad.accuracy = "approximate"
+                    write_file(folder / "part.json", part.model_dump_json(indent=2).encode())
+                write_file(folder / "model.step", step)
+                write_file(folder / "model.glb", glb)
+                if script:
+                    write_file(folder / "model.py", script.encode())
+                else:
+                    (folder / "model.py").unlink(missing_ok=True)
+                sha = hashlib.sha256(step).hexdigest()
+                part = part.model_copy(update={"cad": details, "model_size": size, "model_sha256": sha})
+                if part.onshape and part.onshape.state == "done" and part.onshape.sha256 != sha:
+                    part.onshape.state = "outdated"
+                self.save(part, f"Set CAD model of {id}")
+            except OSError:
+                for path, data in old.items():
+                    if data is None:
+                        path.unlink(missing_ok=True)
+                    elif path.read_bytes() != data:
+                        write_file(path, data)
+                raise
             return part
 
     def _with_model(self, id: str) -> Part:
@@ -228,9 +251,14 @@ class Library:
             self.save(part, f"Update CAD details of {id}")
             return part
 
-    def set_verified(self, id: str, verified: bool) -> Part:
+    def set_verified(
+        self, id: str, verified: bool, cad: CadDetails | None = None, model_sha256: str | None = None
+    ) -> Part:
+        """To verify, pass the details and model the owner was looking at: an agent may have changed them since."""
         with self.lock:
             part = self._with_model(id)
+            if verified and (cad, model_sha256) != (part.cad, part.model_sha256):
+                raise ModelChanged("The model has changed since you opened this page. Reload it and check again.")
             unverified = "approximate" if has_estimates(part.cad) else "from_datasheet"
             part.cad.accuracy = "verified" if verified else unverified
             self.save(part, f"{'Verify' if verified else 'Unverify'} CAD model of {id}")

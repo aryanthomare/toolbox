@@ -1,6 +1,8 @@
+import io
 import subprocess
 
 import pytest
+from PIL import Image
 
 from toolbox.backup import Backup
 from toolbox.library import Library
@@ -21,3 +23,10 @@ def library(tmp_path):
     lib = Library(tmp_path / "library", Backup(tmp_path / "library"))
     yield lib
     lib.backup.wait()
+
+
+@pytest.fixture
+def photo_bytes():
+    out = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(out, "PNG")
+    return out.getvalue()

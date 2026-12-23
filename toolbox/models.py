@@ -55,6 +55,14 @@ class PartFields(Strict):
     def _name(cls, value: str) -> str:
         return value.strip() or UNIDENTIFIED
 
+    @field_validator("specs")
+    @classmethod
+    def _one_line_each(cls, specs: dict[str, str]) -> dict[str, str]:
+        for name, value in specs.items():
+            if not name.strip() or ":" in name or len(f"{name}{value}x".splitlines()) > 1:
+                raise ValueError(f"Each spec needs a name without a colon and a one-line value. Check: {name!r}")
+        return specs
+
     @field_validator("datasheet_url")
     @classmethod
     def _web_address(cls, value: str) -> str:
@@ -69,4 +77,5 @@ class Part(PartFields):
     photos: list[str] = []
     cad: CadDetails | None = None
     model_size: tuple[Length, Length, Length] | None = None  # measured from the STEP file
+    model_sha256: str = ""  # of the STEP file
     onshape: OnshapeLink | None = None

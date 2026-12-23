@@ -16,7 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.staticfiles import StaticFiles
 
 from .backup import Backup
-from .library import DamagedPart, Library, PartNotFound
+from .library import DamagedPart, Library, ModelChanged, PartNotFound
 from .mcp_tools import build_mcp
 from .models import CadDetails, Part, PartFields
 from .onshape import NOT_CONFIGURED, Onshape, OnshapeError, upload_part
@@ -109,6 +109,8 @@ class Change(BaseModel):
 
 class Verified(BaseModel):
     verified: bool
+    cad: CadDetails | None = None
+    model_sha256: str | None = None
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -168,7 +170,8 @@ def create_app(settings: Settings) -> FastAPI:
     )
 
     app.add_exception_handler(PartNotFound, lambda request, error: problem(404, str(error)))
-    app.add_exception_handler(DamagedPart, lambda request, error: problem(409, str(error)))
+    for kind in (DamagedPart, ModelChanged):
+        app.add_exception_handler(kind, lambda request, error: problem(409, str(error)))
     app.add_exception_handler(OnshapeError, lambda request, error: problem(502, str(error)))
     app.add_exception_handler(ValueError, lambda request, error: problem(422, str(error)))
     for kind in (ValidationError, RequestValidationError):
@@ -257,7 +260,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.put("/api/parts/{id}/verified", dependencies=[Depends(web_only)])
     def verified(id: str, body: Verified) -> Part:
-        return library.set_verified(id, body.verified)
+        return library.set_verified(id, body.verified, body.cad, body.model_sha256)
 
     @app.post("/api/parts/{id}/onshape")
     def upload(id: str) -> Part:

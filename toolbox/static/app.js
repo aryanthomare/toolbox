@@ -1,3 +1,5 @@
+import { readSpecs, specsToText } from "/static/specs.js";
+
 const view = document.querySelector("#view");
 const toast = document.querySelector("#toast");
 const PHOTO_TYPES = "image/jpeg,image/png,image/webp"; // iPhones convert HEIC to match this list
@@ -130,6 +132,9 @@ function showLogin() {
     error.textContent = "";
     try {
       await api("POST", "/login", { password: password.value });
+      if ((await fetch("/api/status")).status === 401) {
+        throw new Error("Your browser didn't keep the login. Open Toolbox at its https:// address, or use Chrome or Firefox on this computer.");
+      }
       route();
     } catch (e) {
       error.textContent = e.message;
@@ -173,9 +178,12 @@ async function showLibrary() {
   let search = 0;
   const refresh = async () => {
     const mine = ++search;
-    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+    const { location, ...others } = filters;
+    const query = new URLSearchParams(Object.entries(others).filter(([, value]) => value));
     try {
-      const parts = query.size ? await api("GET", `/parts?${query}`) : everything;
+      const found = query.size ? await api("GET", `/parts?${query}`) : everything;
+      // The server matches part of a location, so "Drawer 1" would also find "Drawer 10".
+      const parts = found.filter((p) => !location || p.location === location);
       if (mine !== search || me !== visit) return;
       grid.replaceChildren(...parts.map(card));
       if (!everything.length) summary.textContent = "Your library is empty. Add your first part with a photo and a location.";
@@ -268,23 +276,13 @@ function openPart(part) {
   else window.location.hash = target;
 }
 
-function specsFromText(text) {
-  const specs = {};
-  for (const line of text.split("\n").filter((l) => l.trim())) {
-    const at = line.indexOf(":");
-    if (at < 1) throw new Error(`Write each spec as "Name: value". Check: ${line.trim()}`);
-    specs[line.slice(0, at).trim()] = line.slice(at + 1).trim();
-  }
-  return specs;
-}
-
 function editPart(part) {
   const input = (key, props = {}) => h("input", { value: part[key], ...props });
   const name = input("name"), category = input("category"), location = input("location");
   const quantity = input("quantity", { type: "number", min: 0, step: 1, required: true });
   const datasheet = input("datasheet_url", { type: "url", placeholder: "https://" });
   const description = h("textarea", { rows: 4, value: part.description });
-  const specs = h("textarea", { rows: 6, value: Object.entries(part.specs).map(([k, v]) => `${k}: ${v}`).join("\n") });
+  const specs = h("textarea", { rows: 6, value: specsToText(part.specs) });
   const error = h("p", { className: "error", role: "alert" });
   const save = h("button", { className: "main" }, "Save changes");
   const cancel = h("button", { type: "button" }, "Cancel");
@@ -301,7 +299,7 @@ function editPart(part) {
     try {
       const wanted = {
         name: name.value, category: category.value, location: location.value, quantity: Number(quantity.value),
-        description: description.value, specs: specsFromText(specs.value), datasheet_url: datasheet.value,
+        description: description.value, specs: readSpecs(specs.value, part.specs), datasheet_url: datasheet.value,
       };
       // Send only what changed here, so an agent's edit made meanwhile isn't undone.
       const changes = Object.fromEntries(Object.entries(wanted).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(part[k])));
@@ -402,7 +400,8 @@ function cadPanel(part, status) {
   verify.onclick = () => act(verify, async () => {
     if (!verified && !(await ask("Do these match the real part?", "Mark verified", false,
       h("p", {}, "Check each size with calipers."), dimensions()))) return;
-    drawPart(await api("PUT", `/parts/${part.id}/verified`, { verified: !verified }));
+    drawPart(await api("PUT", `/parts/${part.id}/verified`, 
+      verified ? { verified: false } : { verified: true, cad, model_sha256: part.model_sha256 }));
     say(verified ? "Verified removed" : "Marked verified");
   });
 

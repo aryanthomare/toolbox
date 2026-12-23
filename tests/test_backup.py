@@ -61,3 +61,24 @@ def test_no_delete_without_a_working_backup(library):
     with pytest.raises(ValueError, match="Not deleted"):
         library.delete("servo")
     assert library.get("servo").quantity == 9
+
+
+def test_restart_recovers_from_an_interrupted_git_command(library, git):
+    library.add(PartFields(name="Servo"))
+    for lock in ("index.lock", "HEAD.lock", "refs/heads/main.lock"):
+        (library.root / ".git" / lock).touch()
+    restarted = Library(library.root, Backup(library.root))
+    before = git(library.root, "rev-parse", "HEAD")
+    restarted.add(PartFields(name="LED"))
+    assert git(library.root, "rev-parse", "HEAD") != before
+    assert restarted.backup.status() == "no_remote"
+
+
+def test_no_photo_removal_without_a_working_backup(library, photo_bytes):
+    library.add(PartFields(name="Servo"))
+    name = library.add_photo("servo", photo_bytes).photos[0]
+    (library.root / ".git" / "index.lock").touch()
+    library.update("servo", {"quantity": 9})
+    with pytest.raises(ValueError, match="Not deleted"):
+        library.delete_photo("servo", name)
+    assert library.photo("servo", name).is_file()

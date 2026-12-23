@@ -107,6 +107,13 @@ def test_search(library):
     assert ids(unidentified=True) == ["unidentified"]
 
 
+@pytest.mark.parametrize("specs", [{"A0:GND": "0x48"}, {"a\nb": "1"}, {"Pinout": "1 VCC\n2 GND"}, {" ": "1"}])
+def test_specs_fit_one_line_each(library, specs):
+    with pytest.raises(ValidationError, match="spec"):
+        PartFields(specs=specs)
+    assert PartFields(specs={"Ratio": "1:48"}).specs == {"Ratio": "1:48"}
+
+
 def test_unsafe_datasheet_url():
     with pytest.raises(ValidationError):
         PartFields(datasheet_url="javascript:alert(1)")

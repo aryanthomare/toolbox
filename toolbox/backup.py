@@ -19,6 +19,11 @@ class Backup:
         root.mkdir(parents=True, exist_ok=True)
         if not (root / ".git").exists():
             self._git("init", "-q", "-b", "main")
+        # Left by a git command that was cut off, such as by a power cut. Nothing else uses this repo at startup.
+        for pattern in ("*.lock", "refs/heads/*.lock"):
+            for lock in (root / ".git").glob(pattern):
+                log.warning("Removing leftover git lock %s", lock)
+                lock.unlink()
         attributes = root / ".gitattributes"
         if not attributes.exists():
             attributes.write_text("* -text\n", encoding="utf-8")

@@ -54,7 +54,7 @@ def build_mcp(library: Library, base_url: str, onshape: Onshape | None) -> MCPSe
             "photos": [f"{url}/photos/{name}" for name in part.photos],
             "upload_photo": f"{curl} -F file=@photo.jpg {url}/photos",
             "upload_model": f"{curl} -X PUT -F step=@model.step -F 'details=<details.json' "
-            f"-F 'script=<model.py' {url}/model  # details.json holds CadDetails; script is optional",
+            f"-F 'script=<model.py' {url}/model  # details.json has the same shape as details in set_cad_details; script is optional",
         }
         if part.cad:
             files["step"] = f"{url}/model.step"

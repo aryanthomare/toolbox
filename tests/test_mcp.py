@@ -55,6 +55,7 @@ def test_mcp_needs_token(http):
 def test_tool_list(rpc):
     assert {t["name"] for t in rpc("tools/list")["tools"]} == {
         "search_parts", "get_part", "get_photo", "add_part", "update_part", "adjust_quantity", "set_cad_details",
+        "upload_to_onshape",
     }  # fmt: skip
 
 

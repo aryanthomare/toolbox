@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -17,6 +18,7 @@ from .backup import Backup
 from .library import DamagedPart, Library, PartNotFound
 from .mcp_tools import build_mcp
 from .models import CadDetails, Part, PartFields
+from .onshape import NOT_CONFIGURED, Onshape, OnshapeError, upload_part
 
 MB = 1024 * 1024
 PHOTO_LIMIT = 20 * MB
@@ -104,7 +106,8 @@ class Verified(BaseModel):
 
 def create_app(settings: Settings) -> FastAPI:
     library = Library(settings.data, Backup(settings.data))
-    mcp = build_mcp(library, settings.url)
+    onshape = Onshape(*settings.onshape, httpx.Client()) if settings.onshape else None
+    mcp = build_mcp(library, settings.url, onshape)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/",
         stateless_http=True,
@@ -157,6 +160,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.add_exception_handler(PartNotFound, lambda request, error: problem(404, str(error)))
     app.add_exception_handler(DamagedPart, lambda request, error: problem(409, str(error)))
+    app.add_exception_handler(OnshapeError, lambda request, error: problem(502, str(error)))
     app.add_exception_handler(ValueError, lambda request, error: problem(422, str(error)))
     for kind in (ValidationError, RequestValidationError):
         app.add_exception_handler(kind, lambda request, error: problem(422, readable(error.errors())))
@@ -239,6 +243,12 @@ def create_app(settings: Settings) -> FastAPI:
     @app.put("/api/parts/{id}/verified", dependencies=[Depends(web_only)])
     def verified(id: str, body: Verified) -> Part:
         return library.set_verified(id, body.verified)
+
+    @app.post("/api/parts/{id}/onshape")
+    def upload(id: str) -> Part:
+        if onshape is None:
+            raise HTTPException(409, NOT_CONFIGURED)
+        return upload_part(library, onshape, id)
 
     app.mount("/mcp", mcp_app)
 

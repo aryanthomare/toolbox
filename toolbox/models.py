@@ -34,10 +34,11 @@ class CadDetails(Strict):
 
 
 class OnshapeLink(Strict):
-    element_id: str
+    element_id: str  # the uploaded file; empty until Onshape has confirmed it
     url: str
-    sha256: str
-    state: Literal["pending", "done", "failed"]
+    sha256: str  # of the STEP file that was sent
+    state: Literal["pending", "done", "failed", "outdated"]
+    translation_id: str = ""
 
 
 class PartFields(Strict):

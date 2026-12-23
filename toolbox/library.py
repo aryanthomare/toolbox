@@ -1,3 +1,4 @@
+import hashlib
 import io
 import os
 import re
@@ -208,6 +209,8 @@ class Library:
             else:
                 (folder / "model.py").unlink(missing_ok=True)
             part = part.model_copy(update={"cad": details, "model_size": size})
+            if part.onshape and part.onshape.state == "done" and part.onshape.sha256 != hashlib.sha256(step).hexdigest():
+                part.onshape.state = "outdated"
             self.save(part, f"Set CAD model of {id}")
             return part
 

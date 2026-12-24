@@ -31,7 +31,9 @@ class FakeOnshape:
             if isinstance(failure, Exception):
                 raise failure
             state = self.states.pop(0) if self.states else "DONE"
-            return httpx.Response(200, json={"requestState": state, "resultElementIds": ["studio1"]})
+            sent = [k for k, _ in self.requests if k in ("create", "update")]
+            tabs = None if sent[-1:] == ["update"] else ["studio1"]  # replacing a file updates its tabs and lists none
+            return httpx.Response(200, json={"requestState": state, "resultElementIds": tabs})
         if kind == "create":
             name = request.content.split(b'filename="')[1].split(b'"')[0].decode()
             self.elements.append({"id": f"blob{len(self.elements) + 1}", "name": name, "elementType": "BLOB"})
@@ -78,6 +80,7 @@ def test_upload_sends_only_name_and_step(library, client, fake, part):
     assert request.url == "https://cad.onshape.com/api/v6/blobelements/d/doc/w/ws"
     assert request.headers["authorization"].startswith("Basic ")
     assert b"STEP one" in request.content
+    assert b'name="flattenAssemblies"\r\n\r\ntrue' in request.content  # else every connector lands at the origin
     assert b'filename="ESP32-v1 (esp32-v1).step"' in request.content
     for private in (b"Secret", b"Private", b"quantity"):
         assert private not in request.content
@@ -97,7 +100,8 @@ def test_changed_model_updates_the_same_element(library, client, fake, part):
     upload_part(library, client, part.id)
     assert library.set_model(part.id, b"STEP two", details(), None).onshape.state == "outdated"
     fake.requests.clear()
-    assert upload_part(library, client, part.id).onshape.state == "done"
+    done = upload_part(library, client, part.id).onshape
+    assert done.state == "done" and done.url.endswith("/e/studio1")  # still the model, not the raw file
     assert fake.kinds == ["update", "poll"]
     assert fake.requests[0][1].url.path.endswith("/e/blob1")
     assert b"STEP two" in fake.requests[0][1].content

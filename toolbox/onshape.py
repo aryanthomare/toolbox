@@ -51,7 +51,9 @@ class Onshape:
         """Upload a new file, or replace the one in element_id. Returns the element and translation ids."""
         path = f"/blobelements/d/{self.did}/w/{self.wid}" + (f"/e/{element_id}" if element_id else "")
         files = {"file": (filename, step, "application/step")}
-        reply = self._call("POST", path, data={"storeInDocument": "true"}, files=files)
+        # Without flattenAssemblies, the Part Studio drops every solid at the origin instead of in its place
+        options = {"storeInDocument": "true", "flattenAssemblies": "true"}
+        reply = self._call("POST", path, data=options, files=files)
         return reply.get("id") or element_id, reply.get("translationId") or ""
 
     def find(self, part_id: str) -> str:
@@ -125,7 +127,7 @@ def upload_part(library: Library, onshape: Onshape, id: str) -> Part:
                 link.state = "failed"
                 record(link)
             raise
-        link.url = onshape.url(studio or link.element_id)
+        link.url = onshape.url(studio) or link.url  # a replaced file updates its old tabs and returns none
         link.state = "done"
         return record(link)
 

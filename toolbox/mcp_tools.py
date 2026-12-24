@@ -25,7 +25,7 @@ Say where each part is kept.
 - When the owner uses or restocks parts, call adjust_quantity.
 
 CAD models:
-- Before researching a part or making its model, call research_guide and follow it.
+- Before researching a part, adding one from a picture, or making a model, call research_guide and follow it.
 - Never take a dimension from a photo. Use, in this order: the manufacturer's STEP model; a build123d script \
 written from datasheet dimensions; measurements the owner gives you.
 - Units are millimetres. The origin is the lower-left corner of the part's footprint seen from above, with \

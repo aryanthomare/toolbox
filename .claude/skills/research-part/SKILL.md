@@ -1,6 +1,6 @@
 ---
 name: research-part
-description: Use when the owner asks to research, identify, find dimensions or a datasheet for, or make a CAD model of an electronics or hardware part in Toolbox, including "research everything without a CAD model".
+description: Use when the owner asks to research, identify, find dimensions or a datasheet for, or make a CAD model of an electronics or hardware part in Toolbox, or sends a picture of a part to add, including "research everything without a CAD model".
 ---
 
 # Research a part
@@ -11,17 +11,29 @@ You need the Toolbox tools (`search_parts`, `get_part`, `get_photo`), web access
 
 ## 1. Identify it
 
-1. Find it with `search_parts`, then read `get_part` and look at every photo with `get_photo`.
+1. Find it with `search_parts`, then read `get_part` and look at every photo with `get_photo`. If the owner sent a picture, start from that and search for what it shows.
 2. Read the markings: maker, part number, revision. Look for what separates versions, such as connector type, chip package and hole count.
 3. Then:
    - **Two or more versions fit, and their sizes differ:** ask the owner, saying what to look for. Don't pick one.
    - **The only files are for a sister product** on the same board: use them if the maker says the boards match, or the outline and holes match this part's own drawing. Say which.
    - **The photo looks like a shop picture:** ask whether it shows the part they have.
    - **It looks like a clone or has no maker's name:** use the original's drawing, mark every size `estimated`, and say so.
-   - **It isn't in Toolbox:** ask how many there are and where they're kept, show the full entry, and add it after a yes.
+   - **It isn't in Toolbox:** add it first, as below.
    - **Its model is marked verified:** ask before replacing it.
 
+**Never change the quantity of a part that is already in Toolbox.** Research doesn't count stock, and a new picture doesn't mean the owner has one more.
+
 For "everything without a CAD model", take parts whose `cad_accuracy` is `none`, one at a time. If one needs an answer, note the question, go on to the next, and ask all the questions together at the end.
+
+### Add a part that isn't in Toolbox
+
+Save it before the research, so it isn't lost if the research stalls.
+
+1. Show the entry: name, category, location and quantity. Use the location and quantity the owner gave. Ask for a missing location. If they gave no quantity, use 1 and say so.
+2. After a yes, call `add_part`. Then upload the owner's picture with the `upload_photo` command from its reply, putting the picture's path in place of `photo.jpg`. If you can't reach the picture as a file, ask the owner to add it on the web page.
+3. Go on to section 2. Propose the specs and datasheet link at the end.
+
+**Several parts in one picture:** list them all and get one yes. Give each different part its own entry, with the picture cropped to that part. Then research them one at a time.
 
 ## 2. Find sources, best first
 

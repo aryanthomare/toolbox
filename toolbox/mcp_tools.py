@@ -11,7 +11,7 @@ from .onshape import NOT_CONFIGURED, Onshape, OnshapeError, upload_part
 
 GUIDE = Path(__file__).parent.parent / ".claude/skills/research-part/SKILL.md"  # Claude Code loads the same file
 
-# Set for a request from this computer, whose agent has no Cloudflare pass for the public address.
+# Set for a request from this computer or the home network, whose agent has no Cloudflare pass for the public address.
 local_address: ContextVar[str] = ContextVar("local_address", default="")
 
 INSTRUCTIONS = """\

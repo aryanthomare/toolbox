@@ -73,7 +73,9 @@ On each computer, set `TOOLBOX_TOKEN`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIE
 claude mcp add --scope user --transport http toolbox https://toolbox.example.com/mcp/ --header "Authorization: Bearer <token>" --header "CF-Access-Client-Id: <id>" --header "CF-Access-Client-Secret: <secret>"
 ```
 
-On the computer that runs Toolbox, use `http://localhost:8765/mcp/` with only the first header.
+On the computer that runs Toolbox, use `http://localhost:8765/mcp/` with only the first header. On the same home network, use `http://<server address>:8765/mcp/` the same way. That link isn't encrypted.
+
+Any other agent that supports MCP over HTTP can use the same address and headers. To research a part and save its model it also needs web access, a shell with `curl`, `uv` or Python, and `TOOLBOX_TOKEN` as an environment variable. Its instructions come from Toolbox: ask it to call `research_guide` first.
 
 Keep the final slash. Connectors in the Claude apps can't send these headers, so use the web page on a phone.
 

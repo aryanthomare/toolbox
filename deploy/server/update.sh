@@ -19,9 +19,13 @@ check() {
     echo "$GITHUB_PACKAGES_TOKEN" | docker login ghcr.io -u "$GITHUB_USER" --password-stdin >/dev/null 2>&1 ||
       { log "GitHub refused the token. Check GITHUB_USER and GITHUB_PACKAGES_TOKEN."; return 1; }
   fi
+  container=$(compose ps -aq toolbox)
+  # Toolbox may have been started by hand. Name its version before the pull takes the name away.
+  if [ -n "$container" ] && ! docker image inspect "$GOOD" >/dev/null 2>&1; then
+    docker tag "$(docker inspect -f '{{.Image}}' "$container")" "$GOOD"
+  fi
   docker pull -q "$TOOLBOX_IMAGE" >/dev/null || { log "Couldn't check for a new version."; return 1; }
   new=$(docker image inspect -f '{{.Id}}' "$TOOLBOX_IMAGE") || return 1
-  container=$(compose ps -aq toolbox)
   if [ -z "$container" ]; then
     log "Starting Toolbox for the first time."
     start || { log "Toolbox didn't start. See: docker compose logs toolbox"; return 1; }

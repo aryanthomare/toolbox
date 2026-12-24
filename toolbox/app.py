@@ -191,7 +191,8 @@ def create_app(settings: Settings) -> FastAPI:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() == "bearer" and same(token, settings.token):
             request.state.who = "agent"
-            local_address.set(str(request.base_url).rstrip("/") if from_this_computer(request) else "")
+            at_home = from_this_computer(request) or from_private_network(request)
+            local_address.set(str(request.base_url).rstrip("/") if at_home else "")
         elif path == "/mcp" or path.startswith("/mcp/"):
             return problem(401, "MCP needs the agent token")
         else:

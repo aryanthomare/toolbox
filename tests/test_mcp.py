@@ -57,8 +57,8 @@ def test_mcp_needs_token(http, local):
     assert http.post("/mcp", json=body, headers=accept).status_code == 401
 
 
-def test_agent_on_the_same_computer_gets_local_addresses(http, local):
-    """It has no Cloudflare pass, so the public address would refuse its uploads."""
+def test_agents_at_home_get_the_address_they_used(http, local):
+    """They have no Cloudflare pass, so the public address would refuse their uploads."""
 
     def upload_command(client):
         params = {"name": "add_part", "arguments": {"name": "Servo"}}
@@ -71,7 +71,9 @@ def test_agent_on_the_same_computer_gets_local_addresses(http, local):
 
     here = upload_command(local(http.app))
     assert "http://localhost:8765/api/parts/servo/model" in here and "CF-Access" not in here
-    assert "https://mac.example/api/parts/servo-2/model" in upload_command(http)
+    home = upload_command(TestClient(http.app, base_url="http://192.168.1.5:8765", client=("192.168.1.9", 1)))
+    assert "http://192.168.1.5:8765/api/parts/servo-2/model" in home and "CF-Access" not in home
+    assert "https://mac.example/api/parts/servo-3/model" in upload_command(http)
 
 
 def test_tool_list(rpc):

@@ -21,7 +21,10 @@ You need the Toolbox tools (`search_parts`, `get_part`, `get_photo`), web access
    - **It isn't in Toolbox:** add it first, as below.
    - **Its model is marked verified:** ask before replacing it.
 
-**Never change the quantity of a part that is already in Toolbox.** Research doesn't count stock, and a new picture doesn't mean the owner has one more.
+**Quantity:** count the identical parts you can clearly see in a picture the owner just sent, or in the photo of an "Unidentified" part. A number the owner gives always wins.
+- **The picture shows more than Toolbox has:** raise the quantity to that number with `adjust_quantity`, and tell the owner the old and new numbers. They may be the same parts seen again, so don't add them on top.
+- **It shows the same number or fewer:** leave the quantity alone. The rest may be somewhere else.
+- **No new picture:** leave the quantity alone. An old photo doesn't show what has been used since.
 
 For "everything without a CAD model", take parts whose `cad_accuracy` is `none`, one at a time. If one needs an answer, note the question, go on to the next, and ask all the questions together at the end.
 
@@ -29,11 +32,11 @@ For "everything without a CAD model", take parts whose `cad_accuracy` is `none`,
 
 Save it before the research, so it isn't lost if the research stalls.
 
-1. Show the entry: name, category, location and quantity. Use the location and quantity the owner gave. Ask for a missing location. If they gave no quantity, use 1 and say so.
+1. Show the entry: name, category, location and quantity. Use the location and quantity the owner gave. Ask for a missing location. If they gave no quantity, use the number in the picture and say so.
 2. After a yes, call `add_part`. Then upload the owner's picture with the `upload_photo` command from its reply, putting the picture's path in place of `photo.jpg`. If you can't reach the picture as a file, ask the owner to add it on the web page.
 3. Go on to section 2. Propose the specs and datasheet link at the end.
 
-**Several parts in one picture:** list them all and get one yes. Give each different part its own entry, with the picture cropped to that part. Then research them one at a time.
+**Several parts in one picture:** list them all and get one yes. Give each different part its own entry and count, with the picture cropped to that part. Then research them one at a time.
 
 ## 2. Find sources, best first
 
